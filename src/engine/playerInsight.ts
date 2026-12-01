@@ -5,10 +5,10 @@ export const ATTR_LABEL: Record<keyof PlayerAttrs, string> = {
   laning: '라인전', teamfight: '한타', macro: '운영', mechanics: '피지컬', mental: '멘탈', consistency: '일관성', aggression: '공격성',
 }
 const STRONG: Record<keyof PlayerAttrs, string> = {
-  laning: '라인전 강자', teamfight: '한타 설계자', macro: '운영의 달인', mechanics: '피지컬 괴물', mental: '강철 멘탈', consistency: '안정적', aggression: '공격적인 플레이',
+  laning: '라인전존나쎔', teamfight: '한타도사', macro: '뇌지컬갑', mechanics: '손가락미쳤음', mental: '멘탈갑', consistency: '안전빵', aggression: '들이박기장인',
 }
 const WEAK: Record<keyof PlayerAttrs, string> = {
-  laning: '라인전 약함', teamfight: '한타 판단 아쉬움', macro: '운영 아쉬움', mechanics: '피지컬 부족', mental: '멘탈 흔들림', consistency: '기복 있음', aggression: '소극적인 플레이',
+  laning: '라인전호구', teamfight: '한타좆병신', macro: '운영뇌절', mechanics: '손가락굳음', mental: '유리멘탈', consistency: '롤러코스터', aggression: '새가슴',
 }
 const KEYS = Object.keys(ATTR_LABEL) as (keyof PlayerAttrs)[]
 
@@ -25,9 +25,9 @@ export function playerTags(p: Player): Tag[] {
   for (const k of ranked.slice(0, 3)) if (score(k) >= 2.5) tags.push({ text: STRONG[k], kind: 'strength' })
   for (const k of [...ranked].reverse().slice(0, 2)) if (score(k) <= -3) tags.push({ text: WEAK[k], kind: 'weakness' })
   const n = Object.keys(p.pool).length
-  if (n >= 12) tags.push({ text: '챔프폭 넓음', kind: 'strength' })
-  else if (n <= 7) tags.push({ text: '챔프폭 좁음', kind: 'weakness' })
-  if (!tags.length) tags.push({ text: '밸런스형', kind: 'info' })
+  if (n >= 12) tags.push({ text: '챔프폭바다', kind: 'strength' })
+  else if (n <= 7) tags.push({ text: '원챔충', kind: 'weakness' })
+  if (!tags.length) tags.push({ text: '육각형', kind: 'info' })
   return tags
 }
 
