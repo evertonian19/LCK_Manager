@@ -13,3 +13,6 @@ export const PLAYERS = playersJson.players as unknown as Player[]
 export const PLAYER_BY_ID: Record<string, Player> = Object.fromEntries(PLAYERS.map((p) => [p.id, p]))
 export const PATCHES = patchesJson.patches as unknown as Patch[]
 export const SEASON = teamsJson.season
+import profilesJson from './profiles.json'
+import type { PlayerProfileData } from '../types'
+export const PROFILES = profilesJson as unknown as Record<string, PlayerProfileData>

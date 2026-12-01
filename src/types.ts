@@ -31,3 +31,6 @@ export interface Patch {
   changes?: { champId: string; from: Tier; to: Tier }[]
   metaBias: Partial<Record<keyof Traits, number>>
 }
+
+/** Real-world facts, filled only when verified from a source (null = unknown). */
+export interface PlayerProfileData { realName?: string | null; birthYear?: number | null; nationality?: string | null }
