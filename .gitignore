@@ -27,3 +27,5 @@ dist-ssr
 public/photos/
 public/audio/
 public/logos/
+.cache/
+data-review.md

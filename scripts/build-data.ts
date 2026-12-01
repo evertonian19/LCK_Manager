@@ -1,4 +1,5 @@
-// Generates src/data/{teams,players,patches}.json. The JSON files are the source of truth afterwards:
+// Generates src/data/{teams,patches}.json. Players now come from `npm run sync-data` (real 2026 records), not from this script.
+// (Legacy: the hand-estimated seeds below are no longer written to players.json.) The JSON files are the source of truth afterwards:
 // edit them by hand, or tweak this script and re-run `npm run build-data` to regenerate.
 // Ratings / tiers are estimates, and rosters flagged confirmed:false were rumored or unresolved (Dec 2026).
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -86,6 +87,5 @@ const patches = {
 }
 
 writeFileSync('src/data/teams.json', JSON.stringify({ season: 2027, teams }, null, 1))
-writeFileSync('src/data/players.json', JSON.stringify({ players }, null, 1))
 writeFileSync('src/data/patches.json', JSON.stringify(patches, null, 1))
-console.log(`teams ${teams.length}, players ${players.length}, tiered champions ${Object.keys(tiers).length}`)
+console.log(`teams ${teams.length}, tiered champions ${Object.keys(tiers).length}`)
