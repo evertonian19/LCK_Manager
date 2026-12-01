@@ -205,6 +205,10 @@ export function DraftScreen() {
   const caption = done ? '경기 준비 완료'
     : myTurn ? (banPhase ? '밴할 챔피언을 선택하세요' : '챔피언을 선택하세요')
     : `${TEAM_BY_ID[step!.side === 'blue' ? live!.blue : live!.red].short}가 ${banPhase ? '밴' : '픽'}하는 중...`
+  // the button says what it will do right now (ban vs lock-in) and who has the turn
+  const confirmLabel = !myTurn ? '상대 차례'
+    : banPhase ? (sel ? '챔피언 금지' : '금지할 챔피언을 선택')
+    : (sel ? '선택 확정' : '챔피언을 선택')
   const R = 32, C = 2 * Math.PI * R
   const frac = Math.max(0, Math.min(1, left / DURATION))
 
@@ -286,7 +290,9 @@ export function DraftScreen() {
                         {best && !banPhase && <p className="text-xs text-[#a09b8c]">숙련도 최고: {best.p.ign} ({best.m || '풀 밖'})</p>}</div>
                     </>) : <span className="text-sm text-[#a09b8c]">{myTurn ? '챔피언을 선택하세요' : '상대가 선택하는 중...'}</span>}
                   </div>
-                  <button className={`lol-btn ${banPhase ? 'ban' : ''}`} disabled={!sel || !myTurn} onClick={confirm}>{banPhase ? '밴' : '잠금'}</button>
+                  <button className={`lol-btn ${banPhase ? 'ban' : ''} ${myTurn && sel ? 'ready' : ''} ${myTurn ? '' : 'waiting'}`} disabled={!sel || !myTurn} onClick={confirm}>
+                    {!myTurn && <span className="dots" aria-hidden />}{confirmLabel}{myTurn && sel && !banPhase ? ' 🔒' : ''}
+                  </button>
                 </div>
               </div>
             )}

@@ -50,11 +50,29 @@
 .champ-tile:disabled img { filter: grayscale(1) brightness(0.5); }
 .champ-tile .lock { position: absolute; left: 3px; top: 3px; font-size: 11px; text-shadow: 0 0 4px #000; }
 
-.lol-btn { position: relative; padding: 10px 46px; border: 2px solid var(--gold); background: linear-gradient(180deg, #1e2328, #0a0e13); color: var(--gold-hi); font-weight: 700; letter-spacing: 0.2em; transition: filter 0.15s, box-shadow 0.15s; }
-.lol-btn:hover:not(:disabled) { filter: brightness(1.25); box-shadow: 0 0 16px rgba(200, 170, 110, 0.6); }
-.lol-btn:disabled { border-color: #3c3c41; color: #5b5a56; cursor: not-allowed; }
-.lol-btn.ban { border-color: #c1444a; color: #ffd9d9; }
-.lol-btn.ban:hover:not(:disabled) { box-shadow: 0 0 16px rgba(190, 30, 55, 0.7); }
+/* Hextech button: angled gold frame, dark inset, light sweep on hover. */
+.lol-btn {
+  --poly: polygon(14px 0, calc(100% - 14px) 0, 100% 50%, calc(100% - 14px) 100%, 14px 100%, 0 50%);
+  --poly-in: polygon(13px 0, calc(100% - 13px) 0, 100% 50%, calc(100% - 13px) 100%, 13px 100%, 0 50%);
+  position: relative; isolation: isolate; overflow: hidden; min-width: 230px; padding: 13px 44px; border: 0; cursor: pointer;
+  background: linear-gradient(180deg, #f0e6d2 0%, #c8aa6e 22%, #785a28 100%); clip-path: var(--poly);
+  color: var(--gold-hi); font-weight: 800; font-size: 15px; letter-spacing: 0.12em; text-shadow: 0 1px 2px #000;
+  transition: filter 0.15s, transform 0.08s;
+}
+.lol-btn::before { content: ''; position: absolute; inset: 2px; z-index: -1; clip-path: var(--poly-in); background: linear-gradient(180deg, #1e2328 0%, #0a0e13 100%); box-shadow: inset 0 0 14px rgba(200, 170, 110, 0.25); }
+.lol-btn::after { content: ''; position: absolute; top: 0; left: -70%; width: 40%; height: 100%; z-index: -1; background: linear-gradient(105deg, transparent, rgba(255, 245, 210, 0.45), transparent); transform: skewX(-20deg); transition: left 0.55s ease; }
+.lol-btn:hover:not(:disabled)::after { left: 130%; }
+.lol-btn:hover:not(:disabled) { filter: brightness(1.2); }
+.lol-btn:active:not(:disabled) { transform: translateY(1px) scale(0.985); filter: brightness(0.95); }
+.lol-btn.ready { animation: readyPulse 1.3s ease-in-out infinite; }
+.lol-btn.ban { background: linear-gradient(180deg, #ffd9d9 0%, #c1444a 22%, #6e1620 100%); color: #ffe3e3; }
+.lol-btn.ban::before { background: linear-gradient(180deg, #2c1015 0%, #12060a 100%); box-shadow: inset 0 0 14px rgba(190, 30, 55, 0.35); }
+.lol-btn.ban::after { background: linear-gradient(105deg, transparent, rgba(255, 150, 150, 0.5), transparent); }
+.lol-btn:disabled { background: linear-gradient(180deg, #5b5a56, #3c3c41); color: #7b7a74; cursor: default; text-shadow: none; animation: none; }
+.lol-btn:disabled::before { background: #0a0e13; box-shadow: none; }
+.lol-btn .dots { display: inline-block; width: 8px; height: 8px; margin-right: 10px; border-radius: 50%; background: var(--gold); animation: dotPulse 1s ease-in-out infinite; vertical-align: middle; }
+@keyframes readyPulse { 0%, 100% { filter: brightness(1) } 50% { filter: brightness(1.4) } }
+@keyframes dotPulse { 0%, 100% { opacity: 0.25; transform: scale(0.7) } 50% { opacity: 1; transform: scale(1) } }
 
 /* ---- full-screen effects ---- */
 .fx-flash { position: fixed; inset: 0; z-index: 60; pointer-events: none; mix-blend-mode: screen; background: radial-gradient(circle at 50% 45%, rgba(255, 245, 210, 0.95), rgba(200, 170, 110, 0.45) 35%, transparent 70%); animation: lockFlash 0.7s ease-out forwards; }
