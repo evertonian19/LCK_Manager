@@ -5,10 +5,10 @@ export const ATTR_LABEL: Record<keyof PlayerAttrs, string> = {
   laning: '라인전', teamfight: '한타', macro: '운영', mechanics: '피지컬', mental: '멘탈', consistency: '일관성', aggression: '공격성',
 }
 const STRONG: Record<keyof PlayerAttrs, string> = {
-  laning: '라인전존나쎔', teamfight: '한타도사', macro: '뇌지컬갑', mechanics: '손가락미쳤음', mental: '멘탈갑', consistency: '안전빵', aggression: '들이박기장인',
+  laning: '라인전존나쎔', teamfight: '한타도사', macro: '뇌지컬갑', mechanics: '피지컬좃댐', mental: '멘탈갑', consistency: '안전빵', aggression: '들박장인',
 }
 const WEAK: Record<keyof PlayerAttrs, string> = {
-  laning: '라인전호구', teamfight: '한타좆병신', macro: '운영뇌절', mechanics: '손가락굳음', mental: '유리멘탈', consistency: '롤러코스터', aggression: '새가슴',
+  laning: '라인전좆밥', teamfight: '한타좆병신', macro: '운영뇌절', mechanics: '손가락굳음', mental: '멘헤라', consistency: '꽤나파멸적저점', aggression: '새가슴',
 }
 const KEYS = Object.keys(ATTR_LABEL) as (keyof PlayerAttrs)[]
 

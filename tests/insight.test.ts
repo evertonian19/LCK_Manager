@@ -26,7 +26,7 @@ describe('playerInsight', () => {
     const base = { ...PLAYERS[0], attrs: { laning: 70, teamfight: 70, macro: 70, mechanics: 70, mental: 70, consistency: 70, aggression: 70 } }
     const p = { ...base, attrs: { ...base.attrs, mechanics: 95, mental: 45 } }
     const texts = playerTags(p).map((t) => t.text)
-    expect(texts).toContain('손가락미쳤음')
-    expect(texts).toContain('유리멘탈')
+    expect(texts).toContain('피지컬좃댐')
+    expect(texts).toContain('멘헤라')
   })
 })
