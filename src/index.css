@@ -1,1 +1,6 @@
 @import "tailwindcss";
+
+:root { color-scheme: dark; }
+html, body, #root { min-height: 100%; }
+body { margin: 0; background: #0b0d12; color: #e4e4e7; font-family: 'Pretendard', 'Noto Sans KR', system-ui, sans-serif; }
+select, input { color: inherit; }
