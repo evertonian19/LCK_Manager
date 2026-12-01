@@ -33,12 +33,29 @@ export function PlayerAvatar({ playerId, size = 48 }: { playerId: string; size?:
   )
 }
 
+/** Team logo from public/logos/<id>.png (`npm run fetch-logos` or manual), else the colored short-name badge. */
 export function TeamBadge({ id, size = 28 }: { id: string; size?: number }) {
   const t = TEAM_BY_ID[id]
+  const [failed, setFailed] = useState(false)
+  if (!failed)
+    return <img src={`/logos/${id}.png`} alt={t?.short} title={t?.name} width={size} height={size} onError={() => setFailed(true)} className="inline-block object-contain" style={{ width: size, height: size }} />
   return (
     <span className="inline-flex items-center justify-center rounded-md font-bold text-white" style={{ background: t?.color, width: size * 1.6, height: size, fontSize: size * 0.42 }}>
       {t?.short}
     </span>
+  )
+}
+
+/** Large logo for stages and cards. */
+export function TeamLogo({ id, size = 160 }: { id: string; size?: number }) {
+  const t = TEAM_BY_ID[id]
+  const [failed, setFailed] = useState(false)
+  if (!failed)
+    return <img src={`/logos/${id}.png`} alt={t?.name} width={size} height={size} onError={() => setFailed(true)} className="object-contain drop-shadow-[0_0_18px_rgba(0,0,0,0.6)]" style={{ width: size, height: size }} />
+  return (
+    <div className="flex items-center justify-center rounded-full font-black text-white" style={{ width: size, height: size, background: `radial-gradient(circle at 30% 25%, ${t?.color}, #000 130%)`, fontSize: size * 0.32, boxShadow: `0 0 28px ${t?.color}88` }}>
+      {t?.short}
+    </div>
   )
 }
 

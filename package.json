@@ -11,7 +11,8 @@
     "fetch-ddragon": "tsx scripts/fetch-ddragon.ts",
     "test": "vitest run",
     "build-data": "tsx scripts/build-data.ts",
-    "fetch-photos": "tsx scripts/fetch-photos.ts"
+    "fetch-photos": "tsx scripts/fetch-photos.ts",
+    "fetch-logos": "tsx scripts/fetch-logos.ts"
   },
   "dependencies": {
     "react": "^19.3.1",
