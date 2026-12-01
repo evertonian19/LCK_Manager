@@ -25,3 +25,5 @@ dist-ssr
 
 # Local player photos (not committed)
 public/photos/
+public/audio/
+public/logos/
