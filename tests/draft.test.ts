@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { PLAYERS, PATCHES } from '../src/data'
 import { aiChoose, openPlayers } from '../src/ai/draftAI'
 import { CHAMP_BY_ID } from '../src/data'
-import { DRAFT_ORDER, applyAction, assignRoles, canSelect, isDone, lockAfterGame, newDraft } from '../src/engine/draft'
+import { DRAFT_ORDER, applyAction, assignRoles, canSelect, isDone, lockAfterGame, newDraft, slotPlayers, swapAction } from '../src/engine/draft'
+import { setupFromDraft } from '../src/engine/series'
 import { Rng } from '../src/engine/rng'
 import type { Side } from '../src/types'
 
@@ -112,5 +113,39 @@ describe('draft timeout', () => {
       if (supOnly.includes(id)) supBans++
     }
     expect(supBans / bans).toBe(0)
+  })
+
+  it('slotPlayers matches assignRoles for a full draft, and swaps trade exactly two players', () => {
+    const d = runDraft([], 5)
+    const r = roster('T1')
+    const base = slotPlayers(d.picks.blue, r)
+    const fits = assignRoles(d.picks.blue, r)
+    base.forEach((p, i) => expect(fits.find((f) => f.playerId === p.id)!.champId).toBe(d.picks.blue[i]))
+    const sw = swapAction(d, 'blue', 0, 3, r)
+    const after = slotPlayers(sw.picks.blue, r, sw.assign?.blue)
+    expect(after[0].id).toBe(base[3].id)
+    expect(after[3].id).toBe(base[0].id)
+    ;[1, 2, 4].forEach((i) => expect(after[i].id).toBe(base[i].id))
+    expect(new Set(after.map((p) => p.id)).size).toBe(5)
+  })
+  it('setupFromDraft honours swaps and keeps one slot per role', () => {
+    const d = runDraft([], 6)
+    const r = roster('T1')
+    const sw = swapAction(d, 'blue', 1, 2, r)
+    const base = setupFromDraft('T1', 'GEN', d, PATCHES[0], 1).blue.slots
+    const swp = setupFromDraft('T1', 'GEN', sw, PATCHES[0], 1).blue.slots
+    expect(swp.map((x) => x.playerId)).toEqual(base.map((x) => x.playerId)) // role-ordered slots
+    const a = base.findIndex((x) => x.champId === d.picks.blue[1]), b = base.findIndex((x) => x.champId === d.picks.blue[2])
+    expect(swp[a].champId).toBe(d.picks.blue[2])
+    expect(swp[b].champId).toBe(d.picks.blue[1])
+    expect(new Set(swp.map((x) => x.champId)).size).toBe(5)
+  })
+  it('swap survives later draft actions', () => {
+    let d = newDraft([])
+    for (let i = 0; i < 6; i++) d = applyAction(d, ['Ahri', 'Vi', 'Ornn', 'Jinx', 'Rell', 'Azir'][i])
+    d = { ...d, picks: { blue: ['Ahri', 'Vi', 'Ornn'], red: [] } }
+    const sw = swapAction(d, 'blue', 0, 1, roster('T1'))
+    expect(sw.assign?.blue).toHaveLength(3)
+    expect(applyAction(sw, 'Rakan').assign).toEqual(sw.assign)
   })
 })

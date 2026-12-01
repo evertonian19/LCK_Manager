@@ -16,3 +16,6 @@ export const SEASON = teamsJson.season
 import profilesJson from './profiles.json'
 import type { PlayerProfileData } from '../types'
 export const PROFILES = profilesJson as unknown as Record<string, PlayerProfileData>
+
+/** Broadcast-style name: official team tag + IGN, e.g. "T1 Faker". */
+export const proName = (p: Pick<Player, 'team' | 'ign'>) => `${TEAM_BY_ID[p.team]?.short ?? p.team} ${p.ign}`

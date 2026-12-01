@@ -27,11 +27,28 @@
 .timer.low .num { color: #ff5c5c; animation: tickPulse 0.5s ease-in-out infinite; }
 
 /* ---- pick cards ---- */
-.pick-card { position: relative; height: 104px; border: 1px solid var(--gold-dim); background: #0a0f18 center top / cover no-repeat; overflow: hidden; }
-.pick-card::before { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(1, 10, 19, 0.88), rgba(1, 10, 19, 0.15) 70%); z-index: 1; }
-.pick-card.right::before { background: linear-gradient(270deg, rgba(1, 10, 19, 0.88), rgba(1, 10, 19, 0.15) 70%); }
-.pick-card .meta { position: relative; z-index: 2; display: flex; flex-direction: column; justify-content: flex-end; height: 100%; padding: 8px 10px; }
+.pick-card { position: relative; display: flex; align-items: center; gap: 10px; height: 112px; padding: 0 10px; border: 1px solid var(--gold-dim); background: #0a0f18; overflow: hidden; }
+.pick-card.right { flex-direction: row-reverse; }
+.pick-card .art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 22%; z-index: 0; }
+.pick-card::before { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(1, 10, 19, 0.92), rgba(1, 10, 19, 0.35) 62%, rgba(1, 10, 19, 0.05)); z-index: 1; }
+.pick-card.right::before { background: linear-gradient(270deg, rgba(1, 10, 19, 0.92), rgba(1, 10, 19, 0.35) 62%, rgba(1, 10, 19, 0.05)); }
+.pick-card .portrait { position: relative; z-index: 2; flex: none; width: 60px; height: 60px; border-radius: 50%; overflow: hidden; border: 2px solid var(--gold); background: #0a0f18; box-shadow: 0 0 0 2px #010a13, 0 0 14px rgba(0, 0, 0, 0.8); display: grid; place-items: center; font-size: 11px; color: #a09b8c; }
+.pick-card .portrait img { width: 100%; height: 100%; object-fit: cover; transform: scale(1.12); }
+.pick-card.blue .portrait { border-color: var(--blue); }
+.pick-card.red .portrait { border-color: var(--red); }
+.pick-card.empty .portrait { border-color: var(--gold-dim); border-style: dashed; }
+.pick-card .meta { position: relative; z-index: 2; display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; flex: 1; text-shadow: 0 1px 4px #000; }
 .pick-card.right .meta { align-items: flex-end; text-align: right; }
+.pick-card .pname { font-size: 15px; font-weight: 800; color: #f0e6d2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.pick-card .pname em { font-style: normal; color: var(--gold); margin-right: 2px; }
+.pick-card .swap-btn { position: absolute; z-index: 4; top: 4px; width: 24px; height: 24px; display: grid; place-items: center; font-size: 14px; line-height: 1; color: var(--gold-hi); border: 1px solid var(--gold-dim); background: rgba(1, 10, 19, 0.8); cursor: pointer; transition: border-color 0.15s, box-shadow 0.15s; }
+.pick-card:not(.right) .swap-btn { right: 4px; }
+.pick-card.right .swap-btn { left: 4px; }
+.pick-card .swap-btn:hover { border-color: var(--gold); box-shadow: 0 0 10px rgba(200, 170, 110, 0.6); }
+.pick-card.swap-from { border-color: var(--teal); box-shadow: 0 0 16px rgba(10, 200, 185, 0.65); }
+.pick-card.swap-from .swap-btn { border-color: var(--teal); color: var(--teal); }
+.pick-card.swapped { animation: swapFlip 0.6s ease; }
+@keyframes swapFlip { 0% { transform: rotateX(90deg); filter: brightness(2.2) } 100% { transform: none; filter: none } }
 .pick-card.empty { background-image: none; }
 .pick-card.preview { filter: saturate(0.5) brightness(0.8); }
 .pick-card.active { border-color: var(--gold); animation: activePulse 1.3s ease-in-out infinite; }

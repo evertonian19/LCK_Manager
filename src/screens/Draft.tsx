@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { audio } from '../audio/audio'
 import { fillMissingPicks } from '../ai/draftAI'
-import { CHAMPIONS, CHAMP_BY_ID, TEAM_BY_ID } from '../data'
+import { CHAMPIONS, CHAMP_BY_ID, TEAM_BY_ID, proName } from '../data'
 import { ChampIcon, TeamBadge, TierBadge } from '../components/Portraits'
 import { COMP_LABEL, analyzeComp } from '../engine/compAnalysis'
-import { DRAFT_ORDER, applyAction, currentStep, isDone, skipAction, unavailable, type DraftState } from '../engine/draft'
+import { DRAFT_ORDER, applyAction, currentStep, isDone, skipAction, slotPlayers, swapAction, unavailable, type DraftState } from '../engine/draft'
 import { simulateMatch } from '../engine/matchSim'
 import { TIER_SCORE, tierOf } from '../engine/meta'
 import { Rng } from '../engine/rng'
@@ -23,19 +23,8 @@ const draftSeconds = () => {
 
 interface Fx { key: number; kind: 'ban' | 'pick'; side: Side; slot: number; champId: string }
 
-/** Best-fit player label for each pick so far (greedy by mastery x position fit). */
-function previewAssign(picks: string[], roster: ReturnType<typeof rosterOf>) {
-  const left = [...roster]
-  return picks.map((id) => {
-    let bi = 0, bs = -1
-    left.forEach((p, i) => {
-      const c = CHAMP_BY_ID[id]
-      const s = (p.pool[id] ?? Math.max(20, p.overall - 50)) * (c.positions[0] === p.role ? 1 : c.positions.includes(p.role) ? 0.85 : 0.3)
-      if (s > bs) { bs = s; bi = i }
-    })
-    return left.splice(bi, 1)[0]
-  })
-}
+/** 1280x720 champion-centred art: fits the wide pick cards without cropping the face (falls back to the loading art). */
+const centeredArt = (id: string) => `https://ddragon.leagueoflegends.com/cdn/img/champion/centered/${id}_0.jpg`
 
 function BanRow({ side, d, fx, active }: { side: Side; d: DraftState; fx: Fx | null; active: boolean }) {
   const nextBan = d.bans[side].length
@@ -84,15 +73,17 @@ function BanReveal({ fx }: { fx: Fx }) {
   )
 }
 
-function PickColumn({ side, teamId, d, fx, active, preview, roster }: {
+function PickColumn({ side, teamId, d, fx, active, preview, roster, canSwap, swapFrom, swapped, onSwap }: {
   side: Side; teamId: string; d: DraftState; fx: Fx | null; active: boolean; preview: string | null; roster: ReturnType<typeof rosterOf>
+  canSwap: boolean; swapFrom: number | null; swapped: number[]; onSwap: (i: number) => void
 }) {
   const right = side === 'red'
   const picks = d.picks[side]
-  const who = previewAssign(picks, roster)
+  const who = slotPlayers(picks, roster, d.assign?.[side])
+  const waiting = roster.filter((p) => !who.includes(p)) // players without a champion yet (role order)
   const nextSlot = picks.length
   return (
-    <div className="w-52 shrink-0 space-y-2">
+    <div className="w-64 shrink-0 space-y-2">
       <div className={`flex items-center gap-2 ${right ? 'flex-row-reverse' : ''}`}>
         <TeamBadge id={teamId} size={22} />
         <span className="lol-title text-sm font-bold">{TEAM_BY_ID[teamId].short}</span>
@@ -105,23 +96,27 @@ function PickColumn({ side, teamId, d, fx, active, preview, roster }: {
         const champ = id ? CHAMP_BY_ID[id] : showPreview ? CHAMP_BY_ID[preview!] : null
         const just = fx?.kind === 'pick' && fx.side === side && fx.slot === i
         const auto = id && d.autoFilled[side].includes(id)
+        const player = id ? who[i] : waiting[i - picks.length] // empty slots show who is still to pick
+        const offRole = !!(id && player && !CHAMP_BY_ID[id].positions.includes(player.role))
         return (
           <div
-            key={`${i}-${id ?? ''}`}
-            className={`pick-card ${side} ${right ? 'right' : ''} ${champ ? '' : 'empty'} ${showPreview ? 'preview' : ''} ${isNext ? 'active' : ''} ${just ? 'just' : ''}`}
-            style={champ ? { backgroundImage: `url(${champ.splash})` } : undefined}
+            key={`${i}-${id ?? ''}-${who[i]?.id ?? ''}`}
+            className={`pick-card ${side} ${right ? 'right' : ''} ${champ ? '' : 'empty'} ${showPreview ? 'preview' : ''} ${isNext ? 'active' : ''} ${just ? 'just' : ''} ${swapped.includes(i) ? 'swapped' : ''} ${swapFrom === i ? 'swap-from' : ''}`}
           >
+            {champ && <img className="art" src={centeredArt(champ.id)} alt="" onError={(e) => { const im = e.currentTarget; if (im.src !== champ.splash) im.src = champ.splash }} />}
             {just && <span className="ring" />}
+            <div className="portrait">{champ ? <img src={champ.icon} alt="" /> : <span>{player?.role ?? ''}</span>}</div>
             <div className="meta">
+              {player ? <span className="pname" title={proName(player)}><em>{TEAM_BY_ID[player.team].short}</em> {player.ign}</span> : <span className="text-xs text-[#a09b8c]">픽 {i + 1}</span>}
               {id ? (
-                <>
-                  <span className="text-sm font-bold drop-shadow">{CHAMP_BY_ID[id].name}</span>
-                  <span className="text-[11px] text-[#c8aa6e]">{who[i]?.ign}{auto ? ' · 자동 배정' : ''}</span>
-                </>
+                <span className="text-[12px] text-[#c8aa6e]">{CHAMP_BY_ID[id].name}{auto ? ' · 자동 배정' : ''}{offRole ? ' · 포지션 이탈' : ''}</span>
               ) : (
-                <span className="text-xs text-[#a09b8c]">{isNext ? (showPreview ? `${champ!.name} 선택 중...` : '선택 중...') : `픽 ${i + 1}`}</span>
+                <span className="text-[11px] text-[#a09b8c]">{isNext ? (showPreview ? `${champ!.name} 선택 중...` : '선택 중...') : '대기'}</span>
               )}
             </div>
+            {canSwap && id && (
+              <button className="swap-btn" title={swapFrom === null ? '챔피언 교체' : swapFrom === i ? '취소' : '여기와 교체'} aria-label="챔피언 교체" onClick={() => onSwap(i)}>⇄</button>
+            )}
           </div>
         )
       })}
@@ -136,6 +131,8 @@ export function DraftScreen() {
   const [q, setQ] = useState('')
   const [fx, setFx] = useState<Fx | null>(null)
   const [toast, setToast] = useState<string | null>(null)
+  const [swapFrom, setSwapFrom] = useState<number | null>(null)
+  const [swapped, setSwapped] = useState<number[]>([])
   const DURATION = useMemo(draftSeconds, [])
   const [left, setLeft] = useState(DURATION)
   const rng = useRef(new Rng(live?.gameSeed ?? 1))
@@ -214,6 +211,21 @@ export function DraftScreen() {
     .filter((c) => (tab === 'ALL' || c.positions.includes(tab)) && (!q || c.name.includes(q) || c.id.toLowerCase().includes(q.toLowerCase())))
     .sort((a, b) => TIER_SCORE[tierOf(patch, b.id)] - TIER_SCORE[tierOf(patch, a.id)] || a.name.localeCompare(b.name, 'ko')), [tab, q, patch])
 
+  const onSwap = (i: number) => {
+    if (swapFrom === null) { audio.sfx('select'); setSwapFrom(i); return }
+    if (swapFrom !== i) {
+      audio.sfx('lock')
+      setDraft(swapAction(d, userSide, swapFrom, i, mine))
+      setSwapped([swapFrom, i]); setTimeout(() => setSwapped([]), 700)
+    }
+    setSwapFrom(null)
+  }
+  useEffect(() => {
+    if (swapFrom === null) return
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && setSwapFrom(null)
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [swapFrom])
   const confirm = () => {
     if (!sel || !myTurn) return
     audio.sfx('lock')
@@ -226,7 +238,7 @@ export function DraftScreen() {
 
   const banPhase = step?.kind === 'ban'
   const phase = done ? '밴픽 완료' : d.step < 6 ? '밴 단계 1' : d.step < 12 ? '픽 단계 1' : d.step < 16 ? '밴 단계 2' : '픽 단계 2'
-  const caption = done ? '경기 준비 완료'
+  const caption = swapFrom !== null ? '교체할 챔피언을 선택하세요 (Esc: 취소)' : done ? '경기 준비 완료'
     : myTurn ? (banPhase ? '밴할 챔피언을 선택하세요' : '챔피언을 선택하세요')
     : `${TEAM_BY_ID[step!.side === 'blue' ? live!.blue : live!.red].short}가 ${banPhase ? '밴' : '픽'}하는 중...`
   // the button says what it will do right now (ban vs lock-in) and who has the turn
@@ -265,7 +277,7 @@ export function DraftScreen() {
         </div>
 
         <div className="flex gap-3">
-          <PickColumn side="blue" teamId={live!.blue} d={d} fx={fx} active={!!step && step.side === 'blue' && !banPhase} preview={userSide === 'blue' && myTurn && !banPhase ? sel : null} roster={rosters.blue} />
+          <PickColumn side="blue" teamId={live!.blue} d={d} fx={fx} active={!!step && step.side === 'blue' && !banPhase} preview={userSide === 'blue' && myTurn && !banPhase ? sel : null} roster={rosters.blue} canSwap={userSide === 'blue' && d.picks.blue.length >= 2} swapFrom={userSide === 'blue' ? swapFrom : null} swapped={userSide === 'blue' ? swapped : []} onSwap={onSwap} />
 
           <div className="min-w-0 flex-1">
             {ready ? (
@@ -322,7 +334,7 @@ export function DraftScreen() {
             )}
           </div>
 
-          <PickColumn side="red" teamId={live!.red} d={d} fx={fx} active={!!step && step.side === 'red' && !banPhase} preview={userSide === 'red' && myTurn && !banPhase ? sel : null} roster={rosters.red} />
+          <PickColumn side="red" teamId={live!.red} d={d} fx={fx} active={!!step && step.side === 'red' && !banPhase} preview={userSide === 'red' && myTurn && !banPhase ? sel : null} roster={rosters.red} canSwap={userSide === 'red' && d.picks.red.length >= 2} swapFrom={userSide === 'red' ? swapFrom : null} swapped={userSide === 'red' ? swapped : []} onSwap={onSwap} />
         </div>
       </div>
     </div>

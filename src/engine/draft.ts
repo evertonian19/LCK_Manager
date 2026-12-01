@@ -1,5 +1,5 @@
 import { CHAMP_BY_ID } from '../data'
-import type { Pos, Side } from '../types'
+import type { Player, Pos, Side } from '../types'
 import { ROLES } from '../types'
 
 export type StepKind = 'ban' | 'pick'
@@ -23,6 +23,8 @@ export interface DraftState {
   skips: Record<Side, number>
   /** Champions assigned automatically to fill skipped picks. */
   autoFilled: Record<Side, string[]>
+  /** Player id for each pick index, set by the user's champion swaps (absent = automatic assignment). */
+  assign?: Partial<Record<Side, string[]>>
 }
 
 export const newDraft = (locked: string[] = []): DraftState => ({
@@ -47,7 +49,7 @@ export function applyAction(d: DraftState, champId: string): DraftState {
   if (!step) throw new Error('draft finished')
   if (!canSelect(d, champId)) throw new Error(`illegal champion: ${champId}`)
   const next: DraftState = {
-    step: d.step + 1, locked: d.locked, skips: { ...d.skips }, autoFilled: d.autoFilled,
+    step: d.step + 1, locked: d.locked, skips: { ...d.skips }, autoFilled: d.autoFilled, assign: d.assign,
     bans: { blue: [...d.bans.blue], red: [...d.bans.red] },
     picks: { blue: [...d.picks.blue], red: [...d.picks.red] },
   }
@@ -60,7 +62,7 @@ export function skipAction(d: DraftState): DraftState {
   const step = currentStep(d)
   if (!step) throw new Error('draft finished')
   const next: DraftState = {
-    step: d.step + 1, locked: d.locked, skips: { ...d.skips }, autoFilled: d.autoFilled,
+    step: d.step + 1, locked: d.locked, skips: { ...d.skips }, autoFilled: d.autoFilled, assign: d.assign,
     bans: { blue: [...d.bans.blue], red: [...d.bans.red] },
     picks: { blue: [...d.picks.blue], red: [...d.picks.red] },
   }
@@ -93,5 +95,40 @@ export function assignRoles(
     if (s > bestScore) { bestScore = s; best = perm }
   }
   return players.map((p, pi) => ({ pos: p.role, playerId: p.id, champId: champIds[best[pi]] }))
+}
+
+const fitScore = (champId: string, p: Pick<Player, 'role' | 'pool' | 'overall'>) => {
+  const c = CHAMP_BY_ID[champId]
+  const posFit = c.positions[0] === p.role ? 1 : c.positions.includes(p.role) ? 0.85 : 0.3
+  return (p.pool[champId] ?? Math.max(20, p.overall - 50)) * posFit
+}
+
+/**
+ * Which player plays each pick (same order as `picks`). Manual swaps win; the rest is assigned greedily while the
+ * draft is running and optimally (assignRoles, what the match uses) once all five picks are in.
+ */
+export function slotPlayers(picks: string[], roster: Player[], manual?: string[]): Player[] {
+  const fixed = (manual ?? []).slice(0, picks.length).map((id) => roster.find((p) => p.id === id)).filter((p): p is Player => !!p)
+  const left = roster.filter((p) => !fixed.includes(p))
+  const rest = picks.slice(fixed.length)
+  if (picks.length === 5 && rest.length === left.length && rest.length > 1) {
+    const fits = assignRoles(rest, left)
+    return [...fixed, ...rest.map((c) => left.find((p) => p.id === fits.find((f) => f.champId === c)!.playerId)!)]
+  }
+  const out = [...fixed]
+  for (const id of rest) {
+    let bi = 0, bs = -1
+    left.forEach((p, i) => { const s = fitScore(id, p); if (s > bs) { bs = s; bi = i } })
+    out.push(left.splice(bi, 1)[0])
+  }
+  return out
+}
+
+/** Swaps the players of two picks (champions trade owners). Returns a new state. */
+export function swapAction(d: DraftState, side: Side, i: number, j: number, roster: Player[]): DraftState {
+  const cur = slotPlayers(d.picks[side], roster, d.assign?.[side]).map((p) => p.id)
+  if (i === j || i < 0 || j < 0 || i >= cur.length || j >= cur.length) return d
+  ;[cur[i], cur[j]] = [cur[j], cur[i]]
+  return { ...d, assign: { ...d.assign, [side]: cur } }
 }
 export { ROLES }
