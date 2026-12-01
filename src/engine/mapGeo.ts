@@ -1,15 +1,51 @@
-// Minimap geometry in 0..1 coordinates. Blue base is bottom-left, red base is top-right.
+// Minimap geometry in 0..1 coordinates, derived from real Summoner's Rift game coordinates.
+// Blue base is bottom-left, red base is top-right (matches Data Dragon map11.png).
 export type Lane = 'TOP' | 'MID' | 'BOT'
 export const LANES: Lane[] = ['TOP', 'MID', 'BOT']
 export type XY = [number, number]
 
-export const BASE: Record<'blue' | 'red', XY> = { blue: [0.09, 0.91], red: [0.91, 0.09] }
+const W = 14870, H = 14980
+/** game units -> minimap 0..1 (y is flipped: game y grows upward). */
+export const fromGame = ([x, y]: XY): XY => [x / W, 1 - y / H]
+const mirror = ([x, y]: XY): XY => [W - x, H - y]
 
-const PATHS: Record<Lane, XY[]> = {
-  TOP: [[0.12, 0.86], [0.07, 0.55], [0.07, 0.2], [0.2, 0.07], [0.55, 0.07], [0.88, 0.12]],
-  MID: [[0.12, 0.88], [0.5, 0.5], [0.88, 0.12]],
-  BOT: [[0.12, 0.9], [0.45, 0.93], [0.8, 0.93], [0.93, 0.8], [0.93, 0.45], [0.88, 0.12]],
+export const BASE: Record<'blue' | 'red', XY> = { blue: fromGame([1300, 1400]), red: fromGame(mirror([1300, 1400])) }
+
+// Blue half of each lane, from the base outwards: inhibitor tower, inner tower, outer tower, then the lane's middle point.
+// Red towers are the point mirror of blue ones: red TOP = mirror of blue BOT and vice versa.
+const HALF: Record<Lane, { towers: [XY, XY, XY]; mid: XY }> = {
+  TOP: { towers: [[1169, 4287], [1512, 6699], [981, 10441]], mid: [1500, 13200] },
+  MID: { towers: [[3651, 3696], [5048, 4812], [5846, 6396]], mid: [7435, 7490] },
+  BOT: { towers: [[4281, 1253], [6919, 1483], [10504, 1029]], mid: [13300, 1500] },
 }
+const OPPOSITE: Record<Lane, Lane> = { TOP: 'BOT', MID: 'MID', BOT: 'TOP' }
+
+const PATHS = {} as Record<Lane, XY[]>
+/** Progress (0..1 along the lane, by length) of tower tiers 0 (outer) .. 2 (inhibitor tower). */
+export const TOWER_P = { blue: [0, 0, 0], red: [0, 0, 0] }
+const TOWER_XY = {} as Record<'blue' | 'red', Record<Lane, XY[]>>
+TOWER_XY.blue = {} as Record<Lane, XY[]>; TOWER_XY.red = {} as Record<Lane, XY[]>
+
+const towerProgress: Record<Lane, { blue: number[]; red: number[] }> = {} as never
+for (const l of LANES) {
+  const b = HALF[l], r = HALF[OPPOSITE[l]]
+  const redTowers = r.towers.map(mirror) // red inhib, inner, outer
+  const baseB = [1300, 1400] as XY, baseR = mirror(baseB)
+  // blue base -> blue inhib, inner, outer -> middle -> red outer, inner, inhib -> red base
+  const pts: XY[] = [baseB, ...b.towers, b.mid, ...[...redTowers].reverse(), baseR]
+  PATHS[l] = pts.map(fromGame)
+  const lens = PATHS[l].slice(1).map((p, i) => Math.hypot(p[0] - PATHS[l][i][0], p[1] - PATHS[l][i][1]))
+  const total = lens.reduce((a, c) => a + c, 0)
+  const cum = (idx: number) => lens.slice(0, idx).reduce((a, c) => a + c, 0) / total
+  // vertex indices: 0 base, 1-3 blue inhib/inner/outer, 4 mid, 5-7 red outer/inner/inhib, 8 base
+  towerProgress[l] = { blue: [cum(3), cum(2), cum(1)], red: [cum(5), cum(6), cum(7)] }
+  TOWER_XY.blue[l] = [b.towers[2], b.towers[1], b.towers[0]].map(fromGame)
+  TOWER_XY.red[l] = [redTowers[2], redTowers[1], redTowers[0]].map(fromGame)
+}
+// kept for callers that want a lane-independent default (mid lane)
+TOWER_P.blue = towerProgress.MID.blue; TOWER_P.red = towerProgress.MID.red
+
+export const lanePaths = PATHS
 
 /** Position along a lane, p=0 at the blue base end, p=1 at the red base end. */
 export function lanePos(lane: Lane, p: number): XY {
@@ -27,15 +63,14 @@ export function lanePos(lane: Lane, p: number): XY {
   return pts[pts.length - 1]
 }
 
-/** Tower progress along its lane for tiers 0 (outer) .. 2 (inhibitor tower). */
-export const TOWER_P = {
-  blue: [0.4, 0.27, 0.15],
-  red: [0.6, 0.73, 0.85],
-}
-export const towerPos = (side: 'blue' | 'red', lane: Lane, tier: number): XY => lanePos(lane, TOWER_P[side][tier])
+/** Real tower position: tier 0 = outer, 1 = inner, 2 = inhibitor tower. */
+export const towerPos = (side: 'blue' | 'red', lane: Lane, tier: number): XY => TOWER_XY[side][lane][tier]
+/** Progress along the lane of a tower (lanes differ in length, so it is per lane). */
+export const towerP = (side: 'blue' | 'red', lane: Lane, tier: number): number => towerProgress[lane][side][tier]
 
-export const OBJ_POS = { dragon: [0.7, 0.68] as XY, baron: [0.3, 0.32] as XY }
+export const OBJ_POS = { dragon: fromGame([9866, 4414]), baron: fromGame([5007, 10471]) }
 
-const JUNGLE_BLUE: XY[] = [[0.24, 0.68], [0.2, 0.5], [0.34, 0.76], [0.36, 0.56], [0.28, 0.42], [0.46, 0.66]]
+// blue-side jungle (blue buff, gromp, wolves, raptors, red buff, krugs); red side is the point mirror
+const JUNGLE_BLUE: XY[] = ([[3821, 7901], [2112, 8372], [3800, 6500], [6830, 5410], [7762, 3994], [8400, 2700]] as XY[]).map(fromGame)
 export const jungleCamps = (side: 'blue' | 'red'): XY[] =>
   side === 'blue' ? JUNGLE_BLUE : JUNGLE_BLUE.map(([x, y]) => [1 - x, 1 - y] as XY)
