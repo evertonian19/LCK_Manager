@@ -28,5 +28,6 @@ export interface Team { id: string; name: string; short: string; color: string; 
 
 export interface Patch {
   id: string; note: string; tiers: Record<string, Tier>
+  changes?: { champId: string; from: Tier; to: Tier }[]
   metaBias: Partial<Record<keyof Traits, number>>
 }
