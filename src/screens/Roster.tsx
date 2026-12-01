@@ -10,7 +10,7 @@ export function Roster() {
   const [teamId, setTeamId] = useState(userTeam!)
   const team = TEAM_BY_ID[teamId]
   return (
-    <div className="lol">
+    <>
       <div className="mx-auto max-w-6xl space-y-4 p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h1 className="lol-title text-2xl font-black">로스터 — {team.name}</h1>
@@ -25,6 +25,6 @@ export function Roster() {
           {team.roster.map((id) => <PlayerProfile key={id} playerId={id} />)}
         </div>
       </div>
-    </div>
+    </>
   )
 }

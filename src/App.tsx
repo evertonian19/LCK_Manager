@@ -10,6 +10,7 @@ import { useGame } from './store/gameStore'
 import { useEffect } from 'react'
 import { audio } from './audio/audio'
 import { AudioToggle } from './components/AudioToggle'
+import { AppShell } from './components/AppShell'
 
 export default function App() {
   const { screen, season, live, result } = useGame()
@@ -32,12 +33,12 @@ function Screens({ screen, season, live, result }: { screen: string; season: unk
   if (screen !== 'title' && !season) return <TeamSelect />
   if (screen === 'draft' && live) return <DraftScreen />
   if (screen === 'match' && result) return <MatchScreen />
-  if (screen === 'post' && result) return <PostMatch />
+  if (screen === 'post' && result) return <AppShell><PostMatch /></AppShell>
   switch (screen) {
-    case 'dashboard': return <Dashboard />
-    case 'standings': case 'schedule': return <StandingsScreen />
-    case 'roster': return <Roster />
-    case 'meta': return <MetaReport />
+    case 'dashboard': return <AppShell><Dashboard /></AppShell>
+    case 'standings': case 'schedule': return <AppShell><StandingsScreen /></AppShell>
+    case 'roster': return <AppShell><Roster /></AppShell>
+    case 'meta': return <AppShell><MetaReport /></AppShell>
     default: return <TeamSelect />
   }
 }
