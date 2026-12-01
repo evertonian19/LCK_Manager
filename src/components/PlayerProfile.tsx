@@ -1,5 +1,6 @@
 import { CHAMP_BY_ID, PROFILES, SEASON, TEAM_BY_ID, PLAYER_BY_ID } from '../data'
 import { formDetail, playerTags, signature, ATTR_LABEL } from '../engine/playerInsight'
+import { useState } from 'react'
 import { ChampIcon, PlayerAvatar, TeamBadge } from './Portraits'
 import { AttrRadar } from './RadarChart'
 import type { PlayerAttrs } from '../types'
@@ -26,7 +27,7 @@ export function PlayerProfile({ playerId, compact = false, onClose }: { playerId
     <div className="lol-frame relative p-4 text-[#f0e6d2]">
       {onClose && <button onClick={onClose} aria-label="닫기" className="absolute right-3 top-3 text-[#a09b8c] hover:text-[#f0e6d2]">✕</button>}
       <div className="flex items-center gap-4">
-        <PlayerAvatar playerId={p.id} size={compact ? 64 : 84} />
+        {compact ? <PlayerAvatar playerId={p.id} size={64} /> : <ProfilePhoto ign={p.ign} fallback={<PlayerAvatar playerId={p.id} size={84} />} />}
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2"><TeamBadge id={team.id} size={20} /><span className="text-xs text-[#a09b8c]">{team.name}</span></div>
           <h3 className="text-2xl font-black">{p.ign} <span className="text-sm font-normal text-[#c8aa6e]">{ROLE_KO[p.role]}</span></h3>
@@ -85,5 +86,15 @@ export function PlayerProfile({ playerId, compact = false, onClose }: { playerId
         </div>
       )}
     </div>
+  )
+}
+
+/** Original-ratio photo (public/photos/original/<ign>.jpg); falls back to the round avatar when it is missing. */
+function ProfilePhoto({ ign, fallback }: { ign: string; fallback: React.ReactNode }) {
+  const [failed, setFailed] = useState(false)
+  if (failed) return <>{fallback}</>
+  return (
+    <img src={`/photos/original/${encodeURIComponent(ign.toLowerCase())}.jpg`} alt={ign} onError={() => setFailed(true)}
+      className="h-28 w-24 rounded-md border border-[#785a28] object-cover" style={{ objectPosition: 'center 20%' }} />
   )
 }

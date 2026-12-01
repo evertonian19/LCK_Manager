@@ -23,7 +23,7 @@ export function PlayerAvatar({ playerId, size = 48 }: { playerId: string; size?:
     return (
       <img
         src={`/photos/${encodeURIComponent(p.ign.toLowerCase())}.jpg`} alt={p.ign} width={size} height={size}
-        onError={() => setFailed(true)} className="rounded-full object-cover" style={{ width: size, height: size, boxShadow: `0 0 0 2px ${color}` }}
+        onError={() => setFailed(true)} className="rounded-full object-cover" style={{ width: size, height: size, objectPosition: 'center 20%', boxShadow: `0 0 0 2px ${color}` }}
       />
     )
   return (
