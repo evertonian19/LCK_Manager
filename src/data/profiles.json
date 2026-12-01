@@ -54,11 +54,6 @@
   "birthYear": 1999,
   "nationality": "대한민국"
  },
- "ucal": {
-  "realName": "손우현",
-  "birthYear": 2001,
-  "nationality": "대한민국"
- },
  "deokdam": {
   "realName": "서대길",
   "birthYear": 2000,
@@ -89,11 +84,6 @@
   "birthYear": 2003,
   "nationality": "대한민국"
  },
- "Gideon": {
-  "realName": "김민성",
-  "birthYear": 2003,
-  "nationality": "대한민국"
- },
  "Roamer": {
   "realName": "조우진",
   "birthYear": 2003,
@@ -115,8 +105,8 @@
   "nationality": "대한민국"
  },
  "Bluffing": {
-  "realName": null,
-  "birthYear": null,
+  "realName": "박규용",
+  "birthYear": 2008,
   "nationality": "대한민국"
  },
  "Zeus": {
@@ -240,8 +230,18 @@
   "nationality": "대한민국"
  },
  "Cloud": {
-  "realName": null,
-  "birthYear": null,
+  "realName": "문현호",
+  "birthYear": 2007,
+  "nationality": "대한민국"
+ },
+ "Ucal": {
+  "realName": "손우현",
+  "birthYear": 2001,
+  "nationality": "대한민국"
+ },
+ "GIDEON": {
+  "realName": "김민성",
+  "birthYear": 2003,
   "nationality": "대한민국"
  }
 }

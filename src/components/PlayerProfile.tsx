@@ -1,5 +1,5 @@
 import { CHAMP_BY_ID, PROFILES, SEASON, TEAM_BY_ID, PLAYER_BY_ID } from '../data'
-import { formDetail, playerTags, signature, ATTR_LABEL } from '../engine/playerInsight'
+import { playerTags, signature, statLines, ATTR_LABEL } from '../engine/playerInsight'
 import { useState } from 'react'
 import { ChampIcon, PlayerAvatar, TeamBadge } from './Portraits'
 import { AttrRadar } from './RadarChart'
@@ -19,8 +19,9 @@ export function PlayerProfile({ playerId, compact = false, onClose }: { playerId
   const info = PROFILES[p.id] ?? PROFILES[p.ign] ?? {}
   const tags = playerTags(p)
   const sig = signature(p, 3)
-  const f = formDetail(p)
-  const pool = Object.entries(p.pool).sort((a, b) => b[1] - a[1])
+  const lines = statLines(p)
+  const season = p.statsSeason ? `20${p.statsSeason.slice(1) === '16' ? '26' : p.statsSeason.slice(1) === '15' ? '25' : '24'}` : null
+  const pool = Object.entries(p.pool).sort((a, b) => (p.poolStats?.[b[0]]?.games ?? 0) - (p.poolStats?.[a[0]]?.games ?? 0) || b[1] - a[1])
   const age = info.birthYear ? SEASON - info.birthYear : null
 
   return (
@@ -31,7 +32,12 @@ export function PlayerProfile({ playerId, compact = false, onClose }: { playerId
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2"><TeamBadge id={team.id} size={20} /><span className="text-xs text-[#a09b8c]">{team.name}</span></div>
           <h3 className="text-2xl font-black">{p.ign} <span className="text-sm font-normal text-[#c8aa6e]">{ROLE_KO[p.role]}</span></h3>
-          {!p.confirmed && <span className="text-[11px] text-amber-400">로스터 미확정</span>}
+          {p.placeholder && <span className="text-[11px] text-amber-400">공식 발표된 선수 없음 · 추정치</span>}
+          {p.noRecord && <span className="text-[11px] text-amber-400">프로 경기 기록 없음 · 능력치는 추정치</span>}
+          {!p.placeholder && !p.confirmed && <span className="text-[11px] text-amber-400">로스터 미확정</span>}
+          {season && season !== '2026' && <span className="text-[11px] text-amber-400">2026 기록 없음 · {season} 시즌 기록 기준</span>}
+          {p.clShare >= 0.3 && <span className="ml-2 text-[11px] text-amber-400">2군(CL) 기록 {Math.round(p.clShare * 100)}% · 능력치 하향 보정</span>}
+          {p.stats && p.sampleSize < 30 && <span className="ml-2 text-[11px] text-amber-400">표본 적음 ({p.sampleSize}경기)</span>}
         </div>
         <div className={`text-right ${onClose ? "mr-7" : ""}`}><p className="text-[10px] tracking-widest text-[#a09b8c]">OVR</p><p className="text-5xl font-black leading-none text-[#c8aa6e]">{p.overall}</p></div>
       </div>
@@ -57,31 +63,42 @@ export function PlayerProfile({ playerId, compact = false, onClose }: { playerId
             <p className="mb-1 text-[10px] uppercase tracking-wider text-[#a09b8c]">강점 / 약점</p>
             <div className="flex flex-wrap gap-1.5">{tags.map((t) => <span key={t.text} className={`border px-2 py-0.5 text-xs ${TAG_STYLE[t.kind]}`}>{t.text}</span>)}</div>
           </div>
-          <div>
+          {p.stats && <div>
             <p className="mb-1 text-[10px] uppercase tracking-wider text-[#a09b8c]">시그니처 챔피언</p>
             <div className="flex gap-3">
               {sig.map((s) => (
                 <div key={s.champId} className="text-center"><ChampIcon id={s.champId} size={52} ring="#c8aa6e" />
-                  <p className="mt-1 text-[11px]">{CHAMP_BY_ID[s.champId]?.name}</p><p className="text-[11px] font-bold text-[#c8aa6e]">{s.mastery}</p></div>
+                  <p className="mt-1 text-[11px]">{CHAMP_BY_ID[s.champId]?.name}</p><p className="text-[11px] font-bold text-[#c8aa6e]">{s.mastery}</p>
+                  {s.games > 0 && <p className="text-[10px] text-[#a09b8c]">{s.games}게임 {s.winRate}%</p>}</div>
               ))}
             </div>
-          </div>
+          </div>}
           <div>
-            <p className="mb-1 text-[10px] uppercase tracking-wider text-[#a09b8c]">{ROLE_KO[p.role]} 포지션 상세</p>
-            <div className="grid grid-cols-3 gap-2 text-center">
-              {[['현재 폼', f.form], ['챔프폭', `${f.poolSize}개`], ['TOP5 평균 숙련', f.topAvg], ['최고 숙련', f.peak], ['포지션 적합', `${Math.round(f.roleFit * 100)}%`]].map(([l, v]) => (
-                <div key={String(l)} className="border border-[#3c3c41] py-1"><p className="text-[10px] text-[#a09b8c]">{l}</p><p className="text-sm font-bold">{v}</p></div>
-              ))}
-            </div>
+            <p className="mb-1 text-[10px] uppercase tracking-wider text-[#a09b8c]">{ROLE_KO[p.role]} {season ?? ''} 시즌 기록</p>
+            {lines.length ? (
+              <div className="grid grid-cols-4 gap-1.5 text-center">
+                {lines.map((l) => (
+                  <div key={l.label} className="border border-[#3c3c41] py-1" title={l.hint}><p className="text-[10px] text-[#a09b8c]">{l.label}</p><p className="text-sm font-bold">{l.value}</p></div>
+                ))}
+              </div>
+            ) : <p className="text-xs text-[#a09b8c]">기록 없음</p>}
           </div>
         </div>
       </div>
 
       {!compact && (
         <div className="mt-3">
-          <p className="mb-1 text-[10px] uppercase tracking-wider text-[#a09b8c]">챔피언 풀</p>
+          <p className="mb-1 text-[10px] uppercase tracking-wider text-[#a09b8c]">{p.stats ? `챔피언 풀 (${pool.length}개 · 많이 한 순, 숫자는 숙련도)` : '추정 챔피언 풀 (같은 포지션 선수들의 평균 선택)'}</p>
           <div className="flex flex-wrap gap-1.5">
-            {pool.map(([cid, m]) => <div key={cid} className="relative"><ChampIcon id={cid} size={36} /><span className="absolute -bottom-1 right-0 bg-black/80 px-0.5 text-[9px] text-[#c8aa6e]">{m}</span></div>)}
+            {pool.map(([cid, m]) => {
+              const e = p.poolStats?.[cid]
+              return (
+                <div key={cid} className="relative" title={e ? `${CHAMP_BY_ID[cid]?.name} · ${e.games}게임 ${Math.round((e.wins / e.games) * 100)}% · KDA ${e.kda}` : CHAMP_BY_ID[cid]?.name}>
+                  <ChampIcon id={cid} size={36} /><span className="absolute -bottom-1 right-0 bg-black/80 px-0.5 text-[9px] text-[#c8aa6e]">{m}</span>
+                  {e && <span className="absolute -top-1 left-0 bg-black/80 px-0.5 text-[9px] text-[#a09b8c]">{e.games}</span>}
+                </div>
+              )
+            })}
           </div>
         </div>
       )}

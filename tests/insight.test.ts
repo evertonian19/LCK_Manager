@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { PLAYERS } from '../src/data'
-import { formDetail, playerTags, signature } from '../src/engine/playerInsight'
+import { playerTags, poolBreadth, signature, statLines } from '../src/engine/playerInsight'
 
 describe('playerInsight', () => {
   it('every player gets at least one tag and sensible numbers', () => {
@@ -8,10 +8,8 @@ describe('playerInsight', () => {
       const tags = playerTags(p)
       expect(tags.length).toBeGreaterThan(0)
       expect(tags.filter((t) => t.kind === 'strength').length).toBeLessThanOrEqual(4)
-      const f = formDetail(p)
-      expect(f.roleFit).toBeGreaterThanOrEqual(0)
-      expect(f.roleFit).toBeLessThanOrEqual(1)
-      expect(f.poolSize).toBe(Object.keys(p.pool).length)
+      expect(poolBreadth(p)).toBeGreaterThan(0)
+      expect(statLines(p).length).toBe(p.stats ? 14 : 0)
     }
   })
   it('signature champions are the highest-mastery ones, sorted', () => {

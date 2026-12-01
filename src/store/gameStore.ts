@@ -159,7 +159,7 @@ export const useGame = create<State>()(
       },
     }),
     {
-      name: 'lck-manager-save-v1',
+      name: 'lck-manager-save-v2',
       partialize: (s) => ({ userTeam: s.userTeam, season: s.season, screen: s.screen === 'title' ? 'title' : 'dashboard' }),
     },
   ),

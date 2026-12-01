@@ -19,9 +19,36 @@ export interface PlayerAttrs {
   mental: number; consistency: number; aggression: number
 }
 
+/** Real 2026 season record (gol.gg season totals); null for slots without a professional record. */
+export interface PlayerStats {
+  games: number; winRate: number; kda: number; kills: number; deaths: number; assists: number
+  csm: number; gpm: number; kp: number; dmgPct: number; goldPct: number; dpm: number; vspm: number
+  gd15: number; csd15: number; xpd15: number; fb: number; fbVictim: number; solo: number
+}
+export interface PoolStat { games: number; wins: number; kda: number }
+
 export interface Player {
   id: string; ign: string; team: string; role: Pos; overall: number
-  attrs: PlayerAttrs; pool: Record<string, number>; form: number; confirmed: boolean
+  /** 1-99 ratings derived from the real record (see scripts/data/derive.ts). */
+  attrs: PlayerAttrs
+  /** Mastery 40-98 per champion played; the simulator and AI read this. */
+  pool: Record<string, number>
+  /** Real games/wins/KDA per champion. */
+  poolStats: Record<string, PoolStat>
+  stats: PlayerStats | null
+  sampleSize: number
+  form: number
+  /** True when the roster move is officially announced (or the contract simply continues). */
+  confirmed: boolean
+  rosterSource: string
+  /** Empty roster slot ("미정"): no player has been announced for it. */
+  placeholder: boolean
+  /** Player without any professional record: ratings are role-median estimates. */
+  noRecord: boolean
+  /** gol.gg season the record comes from (S16 = 2026). */
+  statsSeason: string | null
+  /** Share (0-1) of the record's games played in Challengers; ratings are discounted by it. */
+  clShare: number
 }
 
 export interface Team { id: string; name: string; short: string; color: string; roster: string[] }
