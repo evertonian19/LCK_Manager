@@ -1,6 +1,6 @@
 import { CHAMPIONS, CHAMP_BY_ID } from '../data'
 import { analyzeComp, typeMatchup } from '../engine/compAnalysis'
-import { currentStep, unavailable, type DraftState } from '../engine/draft'
+import { currentStep, unavailable, type DraftState, type StepKind } from '../engine/draft'
 import { TIER_SCORE, metaFit, tierOf } from '../engine/meta'
 import type { Rng } from '../engine/rng'
 import type { Patch, Player, Pos, Side } from '../types'
@@ -27,11 +27,13 @@ function openPlayers(picks: string[], roster: Roster): Roster {
 
 export interface AiCtx {
   d: DraftState; side: Side; patch: Patch; rng: Rng
+  /** Overrides the current draft step (used to fill skipped picks after the draft ended). */
+  kind?: StepKind
   mine: Roster; theirs: Roster
 }
 
-export function aiChoose({ d, side, patch, rng, mine, theirs }: AiCtx): string {
-  const step = currentStep(d)!
+export function aiChoose({ d, side, patch, rng, mine, theirs, kind }: AiCtx): string {
+  const step = { kind: kind ?? currentStep(d)!.kind }
   const taken = unavailable(d)
   const enemy: Side = side === 'blue' ? 'red' : 'blue'
   const pool = CHAMPIONS.filter((c) => !taken.has(c.id))
@@ -66,3 +68,19 @@ export function aiChoose({ d, side, patch, rng, mine, theirs }: AiCtx): string {
 }
 
 export type { Pos }
+
+/** After the draft: every team that skipped a pick gets the AI's best available champion for each missing slot. */
+export function fillMissingPicks(d: DraftState, patch: Patch, rng: Rng, rosters: Record<Side, Roster>): DraftState {
+  let cur = d
+  for (const side of ['blue', 'red'] as Side[]) {
+    while (cur.picks[side].length < 5) {
+      const enemy: Side = side === 'blue' ? 'red' : 'blue'
+      const id = aiChoose({ d: cur, side, patch, rng, mine: rosters[side], theirs: rosters[enemy], kind: 'pick' })
+      cur = {
+        ...cur, picks: { ...cur.picks, [side]: [...cur.picks[side], id] },
+        autoFilled: { ...cur.autoFilled, [side]: [...cur.autoFilled[side], id] },
+      }
+    }
+  }
+  return cur
+}

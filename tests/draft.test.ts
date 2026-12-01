@@ -44,3 +44,32 @@ describe('draft', () => {
     expect(new Set(fits.map((f) => f.champId)).size).toBe(5)
   })
 })
+
+import { skipAction, unavailable } from '../src/engine/draft'
+import { fillMissingPicks } from '../src/ai/draftAI'
+
+describe('draft timeout', () => {
+  it('a skipped ban stays empty and blocks nothing', () => {
+    const d = skipAction(newDraft())
+    expect(d.bans.blue).toEqual([''])
+    expect(unavailable(d).has('')).toBe(false)
+    expect(d.step).toBe(1)
+  })
+  it('skipped picks are filled automatically with distinct champions', () => {
+    // blue skips every one of its steps, red is played by the AI
+    let d = newDraft()
+    const rng = new Rng(8)
+    while (!isDone(d)) {
+      const side: Side = DRAFT_ORDER[d.step].side
+      d = side === 'blue' ? skipAction(d) : applyAction(d, aiChoose({ d, side, patch: PATCHES[0], rng, mine: roster('GEN'), theirs: roster('T1') }))
+    }
+    expect(d.picks.blue).toHaveLength(0)
+    expect(d.skips.blue).toBe(5)
+    const f = fillMissingPicks(d, PATCHES[0], rng, { blue: roster('T1'), red: roster('GEN') })
+    expect(f.picks.blue).toHaveLength(5)
+    expect(f.autoFilled.blue).toHaveLength(5)
+    expect(f.autoFilled.red).toHaveLength(0)
+    const all = [...f.picks.blue, ...f.picks.red]
+    expect(new Set(all).size).toBe(all.length)
+  })
+})

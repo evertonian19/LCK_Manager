@@ -19,17 +19,22 @@ export interface DraftState {
   picks: Record<Side, string[]>
   /** Champions picked in earlier games of the series: unavailable to both teams (fearless). */
   locked: string[]
+  /** Picks skipped on a timeout (the slot is filled automatically once the draft ends). */
+  skips: Record<Side, number>
+  /** Champions assigned automatically to fill skipped picks. */
+  autoFilled: Record<Side, string[]>
 }
 
 export const newDraft = (locked: string[] = []): DraftState => ({
   step: 0, bans: { blue: [], red: [] }, picks: { blue: [], red: [] }, locked: [...locked],
+  skips: { blue: 0, red: 0 }, autoFilled: { blue: [], red: [] },
 })
 
 export const isDone = (d: DraftState) => d.step >= DRAFT_ORDER.length
 export const currentStep = (d: DraftState): DraftStep | null => (isDone(d) ? null : DRAFT_ORDER[d.step])
 
 export function unavailable(d: DraftState): Set<string> {
-  return new Set([...d.locked, ...d.bans.blue, ...d.bans.red, ...d.picks.blue, ...d.picks.red])
+  return new Set([...d.locked, ...d.bans.blue, ...d.bans.red, ...d.picks.blue, ...d.picks.red].filter(Boolean))
 }
 
 export function canSelect(d: DraftState, champId: string): boolean {
@@ -42,11 +47,25 @@ export function applyAction(d: DraftState, champId: string): DraftState {
   if (!step) throw new Error('draft finished')
   if (!canSelect(d, champId)) throw new Error(`illegal champion: ${champId}`)
   const next: DraftState = {
-    step: d.step + 1, locked: d.locked,
+    step: d.step + 1, locked: d.locked, skips: { ...d.skips }, autoFilled: d.autoFilled,
     bans: { blue: [...d.bans.blue], red: [...d.bans.red] },
     picks: { blue: [...d.picks.blue], red: [...d.picks.red] },
   }
   ;(step.kind === 'ban' ? next.bans : next.picks)[step.side].push(champId)
+  return next
+}
+
+/** Timeout: the step passes without a selection. A skipped ban stays empty ('') like in the real client. */
+export function skipAction(d: DraftState): DraftState {
+  const step = currentStep(d)
+  if (!step) throw new Error('draft finished')
+  const next: DraftState = {
+    step: d.step + 1, locked: d.locked, skips: { ...d.skips }, autoFilled: d.autoFilled,
+    bans: { blue: [...d.bans.blue], red: [...d.bans.red] },
+    picks: { blue: [...d.picks.blue], red: [...d.picks.red] },
+  }
+  if (step.kind === 'ban') next.bans[step.side].push('')
+  else next.skips[step.side]++
   return next
 }
 
