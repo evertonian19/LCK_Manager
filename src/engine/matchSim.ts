@@ -1,0 +1,650 @@
+import { CHAMP_BY_ID, PLAYER_BY_ID, TEAM_BY_ID } from '../data'
+import type { Patch, Pos, Side } from '../types'
+import { ROLES } from '../types'
+import { analyzeComp, typeMatchup, type CompProfile } from './compAnalysis'
+import { BASE, LANES, OBJ_POS, jungleCamps, lanePos, towerPos, type Lane, type XY } from './mapGeo'
+import { metaFit, tierPower } from './meta'
+import { Rng } from './rng'
+
+// ---------- public types ----------
+export interface SlotSetup { playerId: string; champId: string }
+export interface MatchSetup {
+  blue: { teamId: string; slots: SlotSetup[] }   // slots in role order TOP, JGL, MID, ADC, SUP
+  red: { teamId: string; slots: SlotSetup[] }
+  patch: Patch
+  seed: number
+}
+
+export type EventType = 'kill' | 'fight' | 'dragon' | 'grubs' | 'herald' | 'baron' | 'elder' | 'tower' | 'inhib' | 'nexus' | 'steal'
+export interface GameEvent {
+  t: number; type: EventType; side: Side; x: number; y: number; text: string
+  killer?: number; victim?: number; assists?: number[]; lane?: Lane; big?: boolean
+}
+export interface Frame {
+  t: number
+  pos: XY[]; alive: boolean[]
+  gold: number[]; level: number[]; kills: number[]; deaths: number[]; assists: number[]; cs: number[]; dmg: number[]
+  teamGold: [number, number]; teamKills: [number, number]
+  towers: [number, number]        // towers destroyed BY each side [blue, red]
+  dragons: [number, number]; barons: [number, number]; grubs: [number, number]; heralds: [number, number]
+  towerDown: { blue: number[]; red: number[] }  // per lane TOP/MID/BOT: towers lost by that side
+}
+export interface PartResult {
+  idx: number; side: Side; role: Pos; playerId: string; ign: string; champId: string
+  kills: number; deaths: number; assists: number; cs: number; gold: number; level: number
+  dmgDealt: number; dmgTaken: number; vision: number; killParticipation: number; dmgShare: number; goldShare: number
+  score: number
+}
+export interface MatchResult {
+  winner: Side; duration: number; seed: number; patchId: string
+  blueTeamId: string; redTeamId: string
+  frames: Frame[]; events: GameEvent[]; parts: PartResult[]; mvp: number
+  dragonTypes: string[]
+  comp: { blue: CompProfile; red: CompProfile }
+}
+
+// ---------- internals ----------
+interface P {
+  idx: number; side: Side; role: Pos; playerId: string; ign: string; champId: string; champName: string
+  fightSkill: number; laneSkill: number; macroSkill: number; champFit: number; form: number
+  consistency: number; aggression: number
+  early: number; mid: number; late: number
+  dmgW: number; splitPush: number
+  gold: number; xp: number; kills: number; deaths: number; assists: number; cs: number
+  dmgDealt: number; dmgTaken: number; vision: number
+  respawnAt: number; streak: number; pos: XY; home: Lane | 'JGL'
+}
+
+const DRAGON_TYPES = ['화염', '대지', '바다', '바람', '마법공학', '화학공학']
+const ROLE_DMG: Record<Pos, number> = { TOP: 0.85, JGL: 0.7, MID: 1.1, ADC: 1.3, SUP: 0.3 }
+const ROLE_INCOME: Record<Pos, number> = { TOP: 1.0, JGL: 0.9, MID: 1.02, ADC: 1.08, SUP: 0.62 }
+const ROLE_VISION: Record<Pos, number> = { TOP: 0.18, JGL: 0.38, MID: 0.2, ADC: 0.15, SUP: 0.62 }
+const HOME: Record<Pos, P['home']> = { TOP: 'TOP', JGL: 'JGL', MID: 'MID', ADC: 'BOT', SUP: 'BOT' }
+const other = (s: Side): Side => (s === 'blue' ? 'red' : 'blue')
+const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n))
+const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`
+export { fmt as formatTime }
+
+const level = (p: P) => Math.min(18, 1 + Math.floor(Math.sqrt(p.xp / 52)))
+const respawnSec = (p: P, t: number) => clamp(6 + level(p) * 1.7 + (t / 60) * 0.55, 8, 58)
+
+export function simulateMatch(setup: MatchSetup): MatchResult {
+  const rng = new Rng(setup.seed)
+  const patch = setup.patch
+
+  // --- build participants ---
+  const parts: P[] = []
+  for (const side of ['blue', 'red'] as Side[]) {
+    setup[side].slots.forEach((slot, i) => {
+      const pl = PLAYER_BY_ID[slot.playerId]
+      const ch = CHAMP_BY_ID[slot.champId]
+      const a = pl.attrs
+      const mastery = pl.pool[slot.champId] ?? Math.max(25, pl.overall - 48)
+      const posFit = ch.positions[0] === ROLES[i] ? 1 : ch.positions.includes(ROLES[i]) ? 0.96 : 0.9
+      const champFit = (0.84 + 0.16 * (mastery / 100)) * posFit * tierPower(patch, ch.id) * (1 + metaFit(patch, ch) * 0.05)
+      const sk = (v: number) => Math.exp((v - 78) / 95)
+      const sigma = 0.02 + ((100 - a.consistency) / 100) * 0.22
+      const form = clamp(1 + rng.gauss() * sigma + (pl.form - 50) / 1000, 0.8, 1.2)
+      const phase = (k: 'early' | 'mid' | 'late') =>
+        0.9 + 0.2 * ((k === 'early' ? ch.traits.early : k === 'late' ? ch.traits.scaling : (ch.traits.engage + ch.traits.objective + ch.traits.pick) / 3) / 10)
+      const idx = (side === 'blue' ? 0 : 5) + i
+      parts.push({
+        idx, side, role: ROLES[i], playerId: pl.id, ign: pl.ign, champId: ch.id, champName: ch.name,
+        fightSkill: sk(a.teamfight * 0.45 + a.mechanics * 0.3 + a.mental * 0.25),
+        laneSkill: sk(a.laning * 0.5 + a.mechanics * 0.3 + a.mental * 0.2),
+        macroSkill: sk(a.macro * 0.7 + a.mental * 0.3),
+        champFit, form, consistency: a.consistency, aggression: a.aggression,
+        early: phase('early'), mid: phase('mid'), late: phase('late'),
+        dmgW: ROLE_DMG[ROLES[i]] * (0.85 + ch.traits.burst * 0.03 + ch.traits.scaling * 0.01), splitPush: ch.traits.splitPush,
+        gold: 500, xp: 0, kills: 0, deaths: 0, assists: 0, cs: 0, dmgDealt: 0, dmgTaken: 0, vision: 0,
+        respawnAt: 0, streak: 0, pos: [...BASE[side]] as XY, home: HOME[ROLES[i]],
+      })
+    })
+  }
+  const side$ = (s: Side) => parts.filter((p) => p.side === s)
+  const comp = {
+    blue: analyzeComp(setup.blue.slots.map((s) => s.champId)),
+    red: analyzeComp(setup.red.slots.map((s) => s.champId)),
+  }
+
+  // --- world state ---
+  const towerDown = { blue: [0, 0, 0], red: [0, 0, 0] }          // towers lost per lane by side
+  const inhibUp: Record<Side, number[]> = { blue: [0, 0, 0], red: [0, 0, 0] } // time inhibitor respawns (0 = up)
+  const inhibDownEver = { blue: [false, false, false], red: [false, false, false] }
+  const lanePush = [0, 0, 0] // + favors blue
+  const cnt = {
+    kills: { blue: 0, red: 0 }, towers: { blue: 0, red: 0 }, dragons: { blue: 0, red: 0 }, barons: { blue: 0, red: 0 },
+    grubs: { blue: 0, red: 0 }, heralds: { blue: 0, red: 0 },
+  }
+  const dragonKinds = [...DRAGON_TYPES].sort(() => rng.next() - 0.5)
+  const dragonLog: string[] = []
+  let nextDragon = 300, grubsLeft = 3, heraldTaken = false, nextBaron = 1200, soulSide: Side | null = null
+  let elderAt = Infinity, elderBuff: { side: Side; until: number } | null = null
+  let baronBuff: { side: Side; until: number } | null = null
+  const events: GameEvent[] = []
+  const frames: Frame[] = []
+  let winner: Side | null = null
+  let t = 0
+  const dt = 10
+  const MAX_T = 3300
+
+  const teamGold = (s: Side) => side$(s).reduce((a, p) => a + p.gold, 0)
+  const alive = (s: Side, now: number) => side$(s).filter((p) => p.respawnAt <= now)
+  const nm = (p: P) => `${p.ign}(${p.champName})`
+  const laneIdx = (l: Lane) => LANES.indexOf(l)
+  const sideName = (s: Side) => (s === 'blue' ? '블루' : '레드')
+  const teamName = (s: Side) => TEAM_BY_ID[setup[s].teamId]?.short ?? sideName(s)
+  const push = (e: GameEvent) => events.push(e)
+
+  // team-wide buff multiplier (dragons, soul, baron, elder)
+  const buff = (s: Side, now: number) => {
+    let m = 1 + 0.012 * cnt.dragons[s] + (soulSide === s ? 0.03 : 0)
+    if (baronBuff?.side === s && now < baronBuff.until) m += 0.05
+    if (elderBuff?.side === s && now < elderBuff.until) m += 0.09
+    return m
+  }
+  const phaseOf = (p: P, now: number) => {
+    const m = now / 60
+    const we = clamp((14 - m) / 10, 0, 1), wl = clamp((m - 18) / 12, 0, 1), wm = Math.max(0, 1 - we - wl)
+    return p.early * we + p.mid * wm + p.late * wl
+  }
+  const avgGold = () => parts.reduce((a, p) => a + p.gold, 0) / parts.length
+  const strength = (p: P, now: number, kind: 'fight' | 'lane') => {
+    const gf = clamp(1 + 0.4 * (p.gold / avgGold() - 1), 0.78, 1.35)
+    return (kind === 'fight' ? p.fightSkill : p.laneSkill) * p.champFit * p.form * phaseOf(p, now) * gf
+  }
+  const dmgBalancePenalty = (s: Side, now: number) => 1 - (1 - comp[s].dmgBalance) * 0.05 * clamp(now / 1500, 0.3, 1.2)
+
+  const sitePos = (x: number, y: number): XY => [x, y]
+  const jitter = (xy: XY, a = 0.02): XY => [clamp(xy[0] + rng.range(-a, a), 0.02, 0.98), clamp(xy[1] + rng.range(-a, a), 0.02, 0.98)]
+
+  const addGold = (p: P, g: number) => { p.gold += g }
+  const ehp = (p: P) => 2300 + level(p) * 190 + p.gold * 0.08
+
+  // ---- fight resolution ----
+  interface FightOut { winner: Side; kills: number; deathsL: P[]; deathsW: P[] }
+  function resolveFight(bluePs: P[], redPs: P[], kind: 'skirmish' | 'teamfight' | 'gank' | 'objective' | 'siege', site: XY, now: number, lane?: Lane): FightOut | null {
+    if (!bluePs.length || !redPs.length) return null
+    const eng = (s: Side, o: Side) => {
+      const a = comp[s].traits, b = comp[o].traits
+      if (kind === 'teamfight' || kind === 'objective') return 1 + 0.012 * (a.engage - b.engage) + 0.007 * (a.peel - b.peel) + typeMatchup(comp[s].type, comp[o].type) * 0.6
+      if (kind === 'siege') return 1 + 0.015 * (a.poke - b.poke) + 0.006 * (a.engage - b.engage)
+      return 1 + 0.016 * (a.pick - b.pick) + 0.006 * (a.burst - b.burst) // skirmish / gank
+    }
+    const strSide = (s: Side, ps: P[], o: Side) => ps.reduce((a, p) => a + strength(p, now, 'fight'), 0) * buff(s, now) * eng(s, o) * dmgBalancePenalty(s, now)
+    const noise = (ps: P[]) => Math.exp(rng.gauss() * 0.09 * (1 + (100 - ps.reduce((a, p) => a + p.consistency, 0) / ps.length) / 120))
+    const A = strSide('blue', bluePs, 'red') * noise(bluePs)
+    const B = strSide('red', redPs, 'blue') * noise(redPs)
+    const pw = 1 / (1 + Math.exp(-2.4 * Math.log(A / B)))
+    const w: Side = rng.chance(pw) ? 'blue' : 'red'
+    const W = w === 'blue' ? bluePs : redPs, L = w === 'blue' ? redPs : bluePs
+    const margin = Math.abs(pw - 0.5) * 2
+    const solo = bluePs.length === 1 && redPs.length === 1
+    let lossCount = solo ? 1 : clamp(Math.round(L.length * (0.2 + 0.5 * margin) + rng.gauss() * 0.5), 1, L.length)
+    if (kind === 'gank') lossCount = Math.min(lossCount, 2)
+    let winLoss = solo ? 0 : clamp(Math.round(W.length * Math.max(0, 0.36 - 0.5 * margin) + rng.gauss() * 0.45), 0, Math.max(0, W.length - 1))
+    if (kind === 'gank') winLoss = Math.min(winLoss, 1)
+
+    const pickVictims = (group: P[], n: number) => {
+      const pool = [...group], out: P[] = []
+      while (out.length < n && pool.length) {
+        const wts = pool.map((p) => (p.role === 'ADC' ? 1.3 : p.role === 'MID' ? 1.25 : p.role === 'SUP' ? 1 : p.role === 'JGL' ? 0.9 : 0.8) * rng.range(0.6, 1.4))
+        const i = wts.indexOf(Math.max(...wts))
+        out.push(pool.splice(i, 1)[0])
+      }
+      return out
+    }
+    const deathsL = pickVictims(L, lossCount), deathsW = pickVictims(W, winLoss)
+
+    // damage accounting
+    const dmgPool = (victims: P[], survivors: P[]) => victims.reduce((a, p) => a + ehp(p) * 1.15, 0) + survivors.reduce((a, p) => a + ehp(p) * 0.3, 0)
+    const dealToL = dmgPool(deathsL, L.filter((p) => !deathsL.includes(p))) * rng.range(1.25, 1.65)
+    const dealToW = dmgPool(deathsW, W.filter((p) => !deathsW.includes(p))) * rng.range(1.25, 1.65)
+    const spread = (group: P[], total: number) => {
+      const wts = group.map((p) => p.dmgW * strength(p, now, 'fight'))
+      const sum = wts.reduce((a, b) => a + b, 0)
+      group.forEach((p, i) => { p.dmgDealt += (total * wts[i]) / sum })
+    }
+    spread(W, dealToL); spread(L, dealToW)
+    const taken = (group: P[], total: number) => {
+      const e = group.reduce((a, p) => a + ehp(p), 0)
+      group.forEach((p) => { p.dmgTaken += (total * ehp(p)) / e })
+    }
+    taken(L, dealToL); taken(W, dealToW)
+
+    // record kills in order, offset a few seconds apart
+    let off = rng.range(0, 3)
+    const record = (victims: P[], killers: P[], killerSide: Side) => {
+      for (const v of victims) {
+        const kWts = killers.map((p) => p.dmgW * strength(p, now, 'fight') * (p.respawnAt <= now + off ? 1 : 0.2))
+        const kSum = kWts.reduce((a, b) => a + b, 0)
+        let r = rng.next() * kSum, ki = 0
+        for (; ki < kWts.length - 1; ki++) { r -= kWts[ki]; if (r <= 0) break }
+        const killer = killers[ki]
+        const assistants = killers.filter((p) => p !== killer && rng.chance(0.78))
+        killer.kills++; killer.streak++; cnt.kills[killerSide]++
+        const bounty = 300 + Math.min(500, v.streak * 100) + (v.gold > avgGold() * 1.25 ? 100 : 0)
+        addGold(killer, bounty * 0.85 + 40)
+        assistants.forEach((a) => { a.assists++; addGold(a, (bounty * 0.35) / Math.max(1, assistants.length) + 40) })
+        killer.xp += 130; assistants.forEach((a) => (a.xp += 90))
+        v.deaths++; v.streak = 0
+        v.respawnAt = now + off + respawnSec(v, now)
+        push({
+          t: now + off, type: 'kill', side: killerSide, x: site[0], y: site[1], lane, killer: killer.idx, victim: v.idx, assists: assistants.map((a) => a.idx),
+          text: `${nm(killer)}이(가) ${nm(v)}을(를) 처치`,
+        })
+        off += rng.range(0.6, 2.8)
+      }
+    }
+    record(deathsL, W, w)
+    record(deathsW, L, other(w))
+
+    if (deathsL.length + deathsW.length >= 3) {
+      const ace = deathsL.length === L.length
+      push({
+        t: now + off, type: 'fight', side: w, x: site[0], y: site[1], big: true,
+        text: `${teamName(w)} 한타 승리 (${deathsL.length}:${deathsW.length})${ace ? ' - 에이스!' : ''}`,
+      })
+    }
+    return { winner: w, kills: deathsL.length, deathsL, deathsW }
+  }
+
+  // ---- structures ----
+  const bestLane = (s: Side): Lane => {
+    // lane where this side has the most push (closest to enemy base)
+    const sign = s === 'blue' ? 1 : -1
+    const scores = LANES.map((_, i) => lanePush[i] * sign + rng.range(0, 0.25))
+    return LANES[scores.indexOf(Math.max(...scores))]
+  }
+  function takeTower(att: Side, lane: Lane, now: number, who?: P): boolean {
+    const def = other(att), li = laneIdx(lane)
+    const tier = towerDown[def][li]
+    if (tier >= 3) return takeInhib(att, lane, now)
+    towerDown[def][li]++
+    cnt.towers[att]++
+    side$(att).forEach((p) => addGold(p, 90))
+    if (who) addGold(who, 150)
+    const [x, y] = towerPos(def, lane, tier)
+    const names = ['1차', '2차', '억제기']
+    push({ t: now, type: 'tower', side: att, x, y, lane, text: `${teamName(att)}, ${lane === 'BOT' ? '바텀' : lane === 'MID' ? '미드' : '탑'} ${names[tier]} 타워 파괴` })
+    lanePush[li] = clamp(lanePush[li] + (att === 'blue' ? 0.25 : -0.25), -1, 1)
+    return true
+  }
+  function takeInhib(att: Side, lane: Lane, now: number): boolean {
+    const def = other(att), li = laneIdx(lane)
+    if (inhibUp[def][li] > now || now < 900) return false
+    inhibUp[def][li] = now + 300
+    inhibDownEver[def][li] = true
+    const [x, y] = towerPos(def, lane, 2)
+    push({ t: now, type: 'inhib', side: att, x, y, lane, big: true, text: `${teamName(att)}, ${lane === 'BOT' ? '바텀' : lane === 'MID' ? '미드' : '탑'} 억제기 파괴` })
+    side$(att).forEach((p) => addGold(p, 50))
+    return true
+  }
+  const inhibIsDown = (def: Side, now: number) => inhibUp[def].some((u) => u > now)
+  function tryNexus(att: Side, now: number, deadEnemies: number): boolean {
+    const def = other(att)
+    if (!inhibIsDown(def, now) || now < 1080) return false
+    const p = deadEnemies >= 4 ? 0.95 : deadEnemies >= 3 ? 0.8 : deadEnemies >= 2 ? 0.45 : 0.12
+    if (!rng.chance(p)) return false
+    winner = att
+    push({ t: now + 8, type: 'nexus', side: att, x: BASE[def][0], y: BASE[def][1], big: true, text: `${teamName(att)}, 넥서스 파괴! 승리` })
+    return true
+  }
+
+  // after a fight win: follow-up objective/tower conversion
+  function convert(w: Side, _fight: FightOut, lane: Lane | undefined, now: number) {
+    const L = other(w)
+    const dead = alive(L, now + 1).length
+    const deadN = 5 - dead
+    if (deadN < 2) return
+    // objective first
+    if (rng.chance(0.6) && takeAvailableObjective(w, now, true)) return
+    if (tryNexus(w, now, deadN)) return
+    const lns = lane ? lane : bestLane(w)
+    const chain = deadN >= 4 ? 3 : deadN >= 3 ? 2 : 1
+    const ward = alive(w, now + 1)
+    const who = ward.length ? rng.pick(ward) : undefined
+    for (let i = 0; i < chain; i++) {
+      if (winner) return
+      if (now < 420 || !rng.chance(0.5 - i * 0.15 + (baronBuff?.side === w && now < baronBuff.until ? 0.3 : 0))) break
+      takeTower(w, lns, now + 3 + i * 5, who)
+    }
+  }
+
+  // ---- objectives ----
+  function objectiveAvailable(now: number): 'baron' | 'elder' | 'dragon' | 'herald' | 'grubs' | null {
+    if (now >= elderAt) return 'elder'
+    if (now >= nextBaron && now >= 1200) return 'baron'
+    if (soulSide === null && now >= nextDragon && cnt.dragons.blue < 4 && cnt.dragons.red < 4) return 'dragon'
+    if (!heraldTaken && now >= 840 && now < 1185) return 'herald'
+    if (grubsLeft > 0 && now >= 360 && now < 840) return 'grubs'
+    return null
+  }
+  function giveObjective(w: Side, kind: 'baron' | 'elder' | 'dragon' | 'herald' | 'grubs', now: number, stolen: boolean) {
+    const pos = kind === 'dragon' || kind === 'elder' ? OBJ_POS.dragon : OBJ_POS.baron
+    if (kind === 'dragon') {
+      const type = dragonKinds[Math.min(cnt.dragons.blue + cnt.dragons.red, dragonKinds.length - 1)]
+      cnt.dragons[w]++; nextDragon = now + 300; dragonLog.push(type)
+      side$(w).forEach((p) => addGold(p, 40))
+      push({ t: now, type: 'dragon', side: w, x: pos[0], y: pos[1], big: true, text: `${teamName(w)}, ${type} 드래곤 처치${stolen ? ' (스틸!)' : ''} [${cnt.dragons[w]}]` })
+      if (cnt.dragons[w] >= 4) {
+        soulSide = w; elderAt = now + 360
+        push({ t: now + 1, type: 'dragon', side: w, x: pos[0], y: pos[1], big: true, text: `${teamName(w)}, 드래곤 영혼 획득!` })
+      }
+    } else if (kind === 'elder') {
+      elderAt = now + 360; elderBuff = { side: w, until: now + 150 }
+      side$(w).forEach((p) => addGold(p, 120))
+      push({ t: now, type: 'elder', side: w, x: pos[0], y: pos[1], big: true, text: `${teamName(w)}, 장로 드래곤 처치${stolen ? ' (스틸!)' : ''}` })
+    } else if (kind === 'baron') {
+      cnt.barons[w]++; nextBaron = now + 420; baronBuff = { side: w, until: now + 180 }
+      side$(w).forEach((p) => addGold(p, 300))
+      push({ t: now, type: 'baron', side: w, x: pos[0], y: pos[1], big: true, text: `${teamName(w)}, 내셔 남작 처치${stolen ? ' (스틸!)' : ''}` })
+    } else if (kind === 'herald') {
+      heraldTaken = true; cnt.heralds[w]++
+      side$(w).forEach((p) => addGold(p, 100))
+      push({ t: now, type: 'herald', side: w, x: pos[0], y: pos[1], text: `${teamName(w)}, 전령 처치` })
+      if (rng.chance(0.4)) takeTower(w, bestLane(w), now + 12)
+    } else {
+      const n = rng.chance(0.55) ? 3 : rng.chance(0.6) ? 2 : 1
+      const got = Math.min(n, grubsLeft)
+      grubsLeft -= got; cnt.grubs[w] += got
+      side$(w).forEach((p) => addGold(p, 20 * got))
+      push({ t: now, type: 'grubs', side: w, x: pos[0], y: pos[1], text: `${teamName(w)}, 공허 유충 ${got}마리 처치` })
+    }
+    if (stolen) push({ t: now, type: 'steal', side: w, x: pos[0], y: pos[1], big: true, text: `${teamName(w)}의 오브젝트 스틸!` })
+  }
+  function takeAvailableObjective(w: Side, now: number, free: boolean): boolean {
+    const kind = objectiveAvailable(now)
+    if (!kind) return false
+    giveObjective(w, kind, now + 6, false)
+    return free
+  }
+  function contestObjective(now: number) {
+    const kind = objectiveAvailable(now)
+    if (!kind) return false
+    if ((kind === 'baron' || kind === 'elder') && !rng.chance(0.4)) return false
+    const pos = kind === 'dragon' || kind === 'elder' ? OBJ_POS.dragon : OBJ_POS.baron
+    const aliveB = alive('blue', now), aliveR = alive('red', now)
+    if (aliveB.length === 0 && aliveR.length === 0) return false
+    const macro = (s: Side) => alive(s, now).reduce((a, p) => a + p.macroSkill * (p.role === 'JGL' ? 1.6 : p.role === 'SUP' ? 1.2 : 1), 0) * (1 + 0.02 * comp[s].traits.objective)
+    const tb = macro('blue') * rng.range(0.85, 1.15), tr = macro('red') * rng.range(0.85, 1.15)
+    const attacker: Side = tb >= tr ? 'blue' : 'red'
+    const defenderAlive = alive(other(attacker), now)
+    const contestP = kind === 'grubs' ? 0.3 : kind === 'herald' ? 0.4 : 0.55
+    const needed = kind === 'baron' || kind === 'elder' ? 3 : 2
+    const attAlive = alive(attacker, now)
+    if (attAlive.length < needed && defenderAlive.length < needed) return false
+    if (defenderAlive.length < 2 || !rng.chance(contestP)) {
+      if (attAlive.length >= needed) { giveObjective(attacker, kind, now + 5, false); return true }
+      return false
+    }
+    const f = resolveFight(attacker === 'blue' ? attAlive : defenderAlive, attacker === 'blue' ? defenderAlive : attAlive,
+      kind === 'grubs' || kind === 'herald' ? 'skirmish' : 'objective', sitePos(...pos), now)
+    if (!f) return false
+    const w = f.winner
+    const alW = alive(w, now + 8)
+    if (alW.length >= 1) {
+      const stolen = w !== attacker && (kind === 'baron' || kind === 'elder' || kind === 'dragon') && rng.chance(0.07)
+      giveObjective(w, kind, now + 8, stolen)
+      convert(w, f, undefined, now + 12)
+    }
+    return true
+  }
+
+  // ---- per-tick event generation ----
+  function laneAdv(l: Lane, now: number): { blue: P[]; red: P[]; adv: number } {
+    const pick = (s: Side) => {
+      const ps = alive(s, now).filter((p) => (l === 'BOT' ? p.home === 'BOT' : p.home === l))
+      return ps
+    }
+    const b = pick('blue'), r = pick('red')
+    const sB = b.reduce((a, p) => a + strength(p, now, 'lane'), 0) / Math.max(1, b.length)
+    const sR = r.reduce((a, p) => a + strength(p, now, 'lane'), 0) / Math.max(1, r.length)
+    const adv = b.length && r.length ? clamp(Math.log(sB / sR), -1.5, 1.5) : b.length ? 0.6 : r.length ? -0.6 : 0
+    return { blue: b, red: r, adv }
+  }
+
+  function tick(now: number) {
+    const m = now / 60
+
+    // income
+    for (const p of parts) {
+      const isAlive = p.respawnAt <= now
+      if (!isAlive) { p.xp += 8; continue }
+      const income = 21 * ROLE_INCOME[p.role] * (1 + 0.04 * (p.laneSkill - 1.2))
+      const csGain = (m < 14 ? 1.3 : 1.15) * (p.role === 'SUP' ? 0.12 : p.role === 'JGL' ? 0.8 : 1) * (0.9 + 0.1 * p.laneSkill)
+      p.cs += csGain
+      p.gold += income + csGain * 21
+      p.xp += 46 * (p.role === 'SUP' ? 0.8 : 1)
+      p.vision += ROLE_VISION[p.role] * (0.85 + 0.15 * p.macroSkill) * (m > 5 ? 1.15 : 0.8)
+    }
+
+    // lane drift and push (laning phase pushes gold into lane winners)
+    for (const l of LANES) {
+      const { blue, red, adv } = laneAdv(l, now)
+      const li = laneIdx(l)
+      lanePush[li] = clamp(lanePush[li] * 0.93 + adv * 0.18 + rng.range(-0.04, 0.04), -1, 1)
+      if (m < 16) {
+        const drift = adv * 7
+        blue.forEach((p) => (p.gold += drift)); red.forEach((p) => (p.gold -= drift))
+      }
+    }
+
+    const nEvents = rng.chance(m < 4 ? 0.012 : m < 10 ? 0.032 : m < 20 ? 0.04 : 0.045) ? 1 : 0
+    for (let k = 0; k < nEvents && !winner; k++) event(now + rng.range(0, 8))
+    // planned objective check every tick once up
+    if (!winner && objectiveAvailable(now) && rng.chance(0.22)) contestObjective(now + rng.range(0, 6))
+    if (!winner && m > 14 && rng.chance(0.015)) siege(now + rng.range(0, 8))
+    if (!winner && m > 9 && rng.chance(0.17)) pressure(now + rng.range(0, 8))
+  }
+
+  function event(now: number) {
+    const m = now / 60
+    const w = {
+      solo: m < 14 ? 0.8 : 0.15,
+      gank: m >= 3.2 && m < 22 ? 1.4 : 0.2,
+      skirmish: m >= 6 ? 1.0 : 0.2,
+      fight: m >= 11 ? 0.8 + 0.12 * Math.min(10, (comp.blue.traits.engage + comp.red.traits.engage) / 2) : 0,
+      split: m >= 12 ? 0.35 * ((comp.blue.traits.splitPush + comp.red.traits.splitPush) / 8) : 0,
+    }
+    const entries = Object.entries(w) as [keyof typeof w, number][]
+    let r = rng.next() * entries.reduce((a, [, v]) => a + v, 0), kind = entries[0][0]
+    for (const [k, v] of entries) { r -= v; if (r <= 0) { kind = k; break } }
+
+    if (kind === 'solo') {
+      const l = rng.pick(LANES)
+      const { blue, red, adv } = laneAdv(l, now)
+      if (!blue.length || !red.length) return
+      const pAct = 0.2 + Math.abs(adv) * 1.2 + (blue.concat(red).reduce((a, p) => a + p.aggression, 0) / (blue.length + red.length)) / 300
+      if (!rng.chance(pAct)) return
+      const bs = l === 'BOT' ? blue : [rng.pick(blue)], rs = l === 'BOT' ? red : [rng.pick(red)]
+      const pos = lanePos(l, 0.5 + 0.2 * lanePush[laneIdx(l)])
+      const f = resolveFight(bs, rs, 'skirmish', pos, now, l)
+      if (f && m > 8 && f.deathsL.length && rng.chance(0.15)) takeTower(f.winner, l, now + 6)
+      return
+    }
+    if (kind === 'gank') {
+      const jb = alive('blue', now).find((p) => p.role === 'JGL'), jr = alive('red', now).find((p) => p.role === 'JGL')
+      const gankers = [jb, jr].filter(Boolean) as P[]
+      if (!gankers.length) return
+      const g = rng.pick(gankers)
+      // prefer lanes the jungler's laner is winning or losing badly
+      const l = rng.pick(LANES)
+      const { blue, red } = laneAdv(l, now)
+      const mine = (g.side === 'blue' ? blue : red), theirs = (g.side === 'blue' ? red : blue)
+      if (!mine.length && l !== 'MID') return
+      if (!theirs.length) return
+      const att = [g, ...mine.slice(0, 2)].filter((p, i, a) => a.indexOf(p) === i)
+      const jDef = (g.side === 'blue' ? jr : jb)
+      const def = jDef && rng.chance(0.25) ? [...theirs, jDef] : theirs
+      const pos = lanePos(l, 0.5 + 0.2 * lanePush[laneIdx(l)])
+      const f = resolveFight(g.side === 'blue' ? att : def, g.side === 'blue' ? def : att, 'gank', pos, now, l)
+      if (f && f.winner === g.side && m > 8 && rng.chance(0.15)) takeTower(g.side, l, now + 6, g)
+      return
+    }
+    if (kind === 'skirmish') {
+      const n = rng.int(2, 4)
+      const aB = alive('blue', now), aR = alive('red', now)
+      if (aB.length < 2 || aR.length < 2) return
+      const l = rng.pick(LANES)
+      const site = l === 'MID' ? [0.5, 0.5] as XY : l === 'TOP' ? [0.3, 0.3] as XY : [0.7, 0.7] as XY
+      const sel = (a: P[]) => [...a].sort(() => rng.next() - 0.5).slice(0, Math.min(n, a.length))
+      const f = resolveFight(sel(aB), sel(aR), 'skirmish', jitter(site, 0.05), now, l)
+      if (f && f.deathsL.length >= 2) convert(f.winner, f, l, now + 8)
+      return
+    }
+    if (kind === 'fight') {
+      const aB = alive('blue', now), aR = alive('red', now)
+      if (aB.length < 3 || aR.length < 3) return
+      const obj = objectiveAvailable(now)
+      const l = bestLane(rng.chance(0.5) ? 'blue' : 'red')
+      const site = obj ? (obj === 'dragon' || obj === 'elder' ? OBJ_POS.dragon : OBJ_POS.baron) : lanePos(l, 0.5 + 0.22 * lanePush[laneIdx(l)])
+      const f = resolveFight(aB, aR, 'teamfight', jitter(site, 0.04), now, l)
+      if (f) convert(f.winner, f, l, now + 10)
+      return
+    }
+    if (kind === 'split') {
+      // best split-pusher among both sides pushes a lane; opponents may rotate to stop it
+      const cand = parts.filter((p) => p.respawnAt <= now).sort((a, b) => b.splitPush * b.laneSkill - a.splitPush * a.laneSkill)[0]
+      if (!cand) return
+      const l: Lane = cand.role === 'TOP' ? 'TOP' : rng.pick(LANES)
+      const ops = alive(other(cand.side), now)
+      if (rng.chance(0.55) && ops.length >= 1) {
+        const defenders = [rng.pick(ops)]
+        if (rng.chance(0.4) && ops.length > 1) defenders.push(rng.pick(ops.filter((p) => p !== defenders[0])))
+        const pos = lanePos(l, 0.5 + 0.3 * (cand.side === 'blue' ? 1 : -1))
+        const f = resolveFight(cand.side === 'blue' ? [cand] : defenders, cand.side === 'blue' ? defenders : [cand], 'skirmish', pos, now, l)
+        if (f && f.winner === cand.side && rng.chance(0.5)) takeTower(cand.side, l, now + 5, cand)
+      } else takeTower(cand.side, l, now + 10, cand)
+    }
+  }
+
+  /** A side with the lead takes structures without a full fight (wave pressure, split push, enemy rotating late). */
+  function pressure(now: number) {
+    const gB = teamGold('blue'), gR = teamGold('red')
+    const att: Side = rng.chance(1 / (1 + Math.exp(-5 * Math.log(gB / gR)))) ? 'blue' : 'red'
+    const aA = alive(att, now)
+    if (aA.length < 2) return
+    const l = bestLane(att)
+    const defenders = alive(other(att), now)
+    if (defenders.length >= 4 && rng.chance(0.55)) return // enemy was set up to defend
+    takeTower(att, l, now + 4, rng.pick(aA))
+    if (!winner) tryNexus(att, now + 8, 5 - defenders.length)
+  }
+
+  function siege(now: number) {
+    // The side with the stronger current state (and any buff) pushes into the enemy's base.
+    const sB = side$('blue').reduce((a, p) => a + strength(p, now, 'fight'), 0) * buff('blue', now)
+    const sR = side$('red').reduce((a, p) => a + strength(p, now, 'fight'), 0) * buff('red', now)
+    const att: Side = rng.chance(1 / (1 + Math.exp(-4 * Math.log(sB / sR)))) ? 'blue' : 'red'
+    const aA = alive(att, now), aD = alive(other(att), now)
+    if (aA.length < 3) return
+    const l = bestLane(att)
+    const defTier = towerDown[other(att)][laneIdx(l)]
+    const pos = defTier >= 3 ? BASE[other(att)] : towerPos(other(att), l, Math.min(2, defTier))
+    if (aD.length >= 2 && rng.chance(0.75)) {
+      const f = resolveFight(att === 'blue' ? aA : aD, att === 'blue' ? aD : aA, 'siege', jitter(pos, 0.03), now, l)
+      if (f && f.winner === att) convert(att, f, l, now + 10)
+    } else {
+      takeTower(att, l, now + 6, rng.pick(aA))
+      if (!winner) tryNexus(att, now + 8, 5 - aD.length)
+    }
+  }
+
+  // ---- positions for a frame ----
+  function placeFrame(now: number): XY[] {
+    const out: XY[] = []
+    const recent = events.filter((e) => e.t >= now - 12 && e.t <= now + 2 && e.type !== 'tower')
+    const fightSite = recent.length ? ([recent[recent.length - 1].x, recent[recent.length - 1].y] as XY) : null
+    for (const p of parts) {
+      const isAlive = p.respawnAt <= now
+      if (!isAlive) { out.push([...BASE[p.side]] as XY); continue }
+      const m = now / 60
+      const li = p.home === 'JGL' ? 1 : laneIdx(p.home)
+      let xy: XY
+      const sgn = p.side === 'blue' ? -1 : 1
+      const base = clamp(0.5 + 0.22 * lanePush[li], 0.2, 0.8)
+      if (now < 75) {
+        const target = p.home === 'JGL' ? jungleCamps(p.side)[0] : lanePos(p.home, p.side === 'blue' ? 0.3 : 0.7)
+        const f = now / 75
+        xy = [BASE[p.side][0] + (target[0] - BASE[p.side][0]) * f, BASE[p.side][1] + (target[1] - BASE[p.side][1]) * f]
+      } else if (fightSite && (recent.some((e) => e.killer === p.idx || e.victim === p.idx || e.assists?.includes(p.idx)) || (m > 12 && rng.chance(0.7)))) {
+        xy = jitter(fightSite, 0.035)
+      } else if (p.home === 'JGL' && m < 14) {
+        const camps = jungleCamps(p.side)
+        xy = camps[Math.floor(now / 25 + p.idx) % camps.length]
+      } else if (m < 14 || (p.role === 'TOP' && comp[p.side].type === 'split')) {
+        const lane = p.home === 'JGL' ? 'MID' : p.home
+        xy = lanePos(lane, clamp(base + sgn * 0.03 + (p.role === 'SUP' ? sgn * 0.01 : 0), 0.05, 0.95))
+      } else {
+        const obj = objectiveAvailable(now + 20)
+        if (obj) xy = (obj === 'dragon' || obj === 'elder' ? OBJ_POS.dragon : OBJ_POS.baron)
+        else {
+          const l = bestLane(p.side)
+          xy = lanePos(l, clamp(0.5 + 0.2 * lanePush[laneIdx(l)] + sgn * 0.04, 0.1, 0.9))
+        }
+        xy = jitter(xy, 0.05)
+      }
+      out.push(jitter(xy, 0.006))
+    }
+    return out
+  }
+
+  function snapshot(now: number) {
+    const pos = placeFrame(now)
+    parts.forEach((p, i) => (p.pos = pos[i]))
+    frames.push({
+      t: now,
+      pos: pos.map((p) => [...p] as XY), alive: parts.map((p) => p.respawnAt <= now),
+      gold: parts.map((p) => Math.round(p.gold)), level: parts.map(level), kills: parts.map((p) => p.kills),
+      deaths: parts.map((p) => p.deaths), assists: parts.map((p) => p.assists), cs: parts.map((p) => Math.round(p.cs)),
+      dmg: parts.map((p) => Math.round(p.dmgDealt)),
+      teamGold: [Math.round(teamGold('blue')), Math.round(teamGold('red'))],
+      teamKills: [cnt.kills.blue, cnt.kills.red], towers: [cnt.towers.blue, cnt.towers.red],
+      dragons: [cnt.dragons.blue, cnt.dragons.red], barons: [cnt.barons.blue, cnt.barons.red],
+      grubs: [cnt.grubs.blue, cnt.grubs.red], heralds: [cnt.heralds.blue, cnt.heralds.red],
+      towerDown: { blue: [...towerDown.blue], red: [...towerDown.red] },
+    })
+  }
+
+  // ---- main loop ----
+  snapshot(0)
+  while (!winner && t < MAX_T) {
+    t += dt
+    tick(t)
+    snapshot(t)
+  }
+  if (!winner) {
+    // hard cap: side with more gold takes the nexus
+    winner = teamGold('blue') >= teamGold('red') ? 'blue' : 'red'
+    push({ t, type: 'nexus', side: winner, x: BASE[other(winner)][0], y: BASE[other(winner)][1], big: true, text: `${teamName(winner)}, 넥서스 파괴! 승리` })
+  }
+  const endT = Math.max(t, events.filter((e) => e.type === 'nexus').map((e) => e.t)[0] ?? t)
+  events.sort((a, b) => a.t - b.t)
+  if (endT > frames[frames.length - 1].t) { t = endT; snapshot(endT) }
+
+  // ---- results ----
+  const teamKillsTot = { blue: Math.max(1, cnt.kills.blue), red: Math.max(1, cnt.kills.red) }
+  const teamDmg = { blue: Math.max(1, side$('blue').reduce((a, p) => a + p.dmgDealt, 0)), red: Math.max(1, side$('red').reduce((a, p) => a + p.dmgDealt, 0)) }
+  const tg = { blue: teamGold('blue'), red: teamGold('red') }
+  const results: PartResult[] = parts.map((p) => {
+    const kp = (p.kills + p.assists) / teamKillsTot[p.side]
+    const dmgShare = p.dmgDealt / teamDmg[p.side]
+    const kda = (p.kills * 1.0 + p.assists * 0.6) / Math.max(1, p.deaths)
+    const score = kda * 1.2 + kp * 3 + dmgShare * 6 + (winner === p.side ? 2.5 : 0) + p.vision * 0.01
+    return {
+      idx: p.idx, side: p.side, role: p.role, playerId: p.playerId, ign: p.ign, champId: p.champId,
+      kills: p.kills, deaths: p.deaths, assists: p.assists, cs: Math.round(p.cs), gold: Math.round(p.gold), level: level(p),
+      dmgDealt: Math.round(p.dmgDealt), dmgTaken: Math.round(p.dmgTaken), vision: Math.round(p.vision),
+      killParticipation: kp, dmgShare, goldShare: p.gold / tg[p.side], score,
+    }
+  })
+  const winners = results.filter((r) => r.side === winner)
+  const mvp = winners.sort((a, b) => b.score - a.score)[0].idx
+
+  return {
+    winner, duration: t, seed: setup.seed, patchId: patch.id,
+    blueTeamId: setup.blue.teamId, redTeamId: setup.red.teamId,
+    frames, events, parts: results, mvp, dragonTypes: dragonLog, comp,
+  }
+}

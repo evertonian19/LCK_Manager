@@ -45,7 +45,9 @@ export function analyzeComp(champIds: string[]): CompProfile {
     snowball: traits.early * 1.5 + traits.burst * 0.4,
     scaling: traits.scaling * 1.4 + traits.peel * 0.4,
   }
-  const type = (Object.keys(scores) as CompType[]).sort((a, b) => scores[b] - scores[a])[0]
+  // Normalise each style by its typical score so that no single style dominates by construction.
+  const NORM: Record<CompType, number> = { teamfight: 9, pick: 10.5, split: 9, poke: 10, snowball: 11, scaling: 12 }
+  const type = (Object.keys(scores) as CompType[]).sort((a, b) => scores[b] / NORM[b] - scores[a] / NORM[a])[0]
   const phase = {
     early: traits.early * 0.7 + traits.burst * 0.2 + traits.pick * 0.1,
     mid: traits.engage * 0.3 + traits.objective * 0.3 + traits.pick * 0.2 + traits.poke * 0.2,
