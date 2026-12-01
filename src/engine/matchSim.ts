@@ -1,6 +1,7 @@
 import { CHAMP_BY_ID, PLAYER_BY_ID, TEAM_BY_ID } from '../data'
 import type { Patch, Pos, Side } from '../types'
 import { ROLES } from '../types'
+import { laneEdge, synergy } from '../ai/draftBrain'
 import { analyzeComp, typeMatchup, type CompProfile } from './compAnalysis'
 import { BASE, LANES, OBJ_POS, jungleCamps, lanePos, towerPos, type Lane, type XY } from './mapGeo'
 import { metaFit, tierPower } from './meta'
@@ -47,6 +48,7 @@ export interface MatchResult {
 interface P {
   idx: number; side: Side; role: Pos; playerId: string; ign: string; champId: string; champName: string
   fightSkill: number; laneSkill: number; macroSkill: number; champFit: number; form: number
+  laneEdge: number // draft lane-matchup edge vs the opposing laner (win-rate fraction)
   consistency: number; aggression: number
   early: number; mid: number; late: number
   dmgW: number; splitPush: number
@@ -94,6 +96,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
         laneSkill: sk(a.laning * 0.5 + a.mechanics * 0.3 + a.mental * 0.2),
         macroSkill: sk(a.macro * 0.7 + a.mental * 0.3),
         champFit, form, consistency: a.consistency, aggression: a.aggression,
+        laneEdge: laneEdge(ch.id, setup[side === 'blue' ? 'red' : 'blue'].slots[i].champId, ROLES[i]),
         early: phase('early'), mid: phase('mid'), late: phase('late'),
         dmgW: ROLE_DMG[ROLES[i]] * (0.85 + ch.traits.burst * 0.03 + ch.traits.scaling * 0.01), splitPush: ch.traits.splitPush,
         gold: 500, xp: 0, kills: 0, deaths: 0, assists: 0, cs: 0, dmgDealt: 0, dmgTaken: 0, vision: 0,
@@ -151,8 +154,17 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
   const avgGold = () => parts.reduce((a, p) => a + p.gold, 0) / parts.length
   const strength = (p: P, now: number, kind: 'fight' | 'lane') => {
     const gf = clamp(1 + 0.4 * (p.gold / avgGold() - 1), 0.78, 1.35)
-    return (kind === 'fight' ? p.fightSkill : p.laneSkill) * p.champFit * p.form * phaseOf(p, now) * gf
+    // a good lane matchup matters while the lanes are being played (full until 14 min, gone by 20 min)
+    const lane = kind === 'lane' ? 1 + p.laneEdge * 0.35 * clamp(1 - (now - 840) / 360, 0, 1) : 1
+    return (kind === 'fight' ? p.fightSkill : p.laneSkill) * p.champFit * p.form * phaseOf(p, now) * gf * lane
   }
+  // champions that win together (pro duo stats): at most +-2% fight strength
+  const synBonus = Object.fromEntries((['blue', 'red'] as Side[]).map((sd) => {
+    const ids = setup[sd].slots.map((x) => x.champId)
+    let sum = 0
+    for (let i = 0; i < 5; i++) for (let j = i + 1; j < 5; j++) sum += synergy(ids[i], ids[j])
+    return [sd, clamp(sum / 10 * 0.5, -0.02, 0.02)]
+  })) as Record<Side, number>
   const dmgBalancePenalty = (s: Side, now: number) => 1 - (1 - comp[s].dmgBalance) * 0.05 * clamp(now / 1500, 0.3, 1.2)
 
   const sitePos = (x: number, y: number): XY => [x, y]
@@ -171,7 +183,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       if (kind === 'siege') return 1 + 0.015 * (a.poke - b.poke) + 0.006 * (a.engage - b.engage)
       return 1 + 0.016 * (a.pick - b.pick) + 0.006 * (a.burst - b.burst) // skirmish / gank
     }
-    const strSide = (s: Side, ps: P[], o: Side) => ps.reduce((a, p) => a + strength(p, now, 'fight'), 0) * buff(s, now) * eng(s, o) * dmgBalancePenalty(s, now)
+    const strSide = (s: Side, ps: P[], o: Side) => ps.reduce((a, p) => a + strength(p, now, 'fight'), 0) * buff(s, now) * eng(s, o) * dmgBalancePenalty(s, now) * (1 + synBonus[s])
     const noise = (ps: P[]) => Math.exp(rng.gauss() * 0.09 * (1 + (100 - ps.reduce((a, p) => a + p.consistency, 0) / ps.length) / 120))
     const A = strSide('blue', bluePs, 'red') * noise(bluePs)
     const B = strSide('red', redPs, 'blue') * noise(redPs)

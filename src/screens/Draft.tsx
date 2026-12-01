@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { audio } from '../audio/audio'
+import { laneEdge, synergy } from '../ai/draftBrain'
 import { fillMissingPicks } from '../ai/draftAI'
 import { CHAMPIONS, CHAMP_BY_ID, TEAM_BY_ID, proName } from '../data'
 import { ChampIcon, TeamBadge, TierBadge } from '../components/Portraits'
@@ -235,8 +236,23 @@ export function DraftScreen() {
   const start = () => finishDraft(simulateMatch(setupFromDraft(live!.blue, live!.red, d, patch, live!.gameSeed)))
   const best = sel ? mine.map((p) => ({ p, m: p.pool[sel] ?? 0 })).sort((a, b) => b.m - a.m)[0] : null
   const comp = (side: Side) => analyzeComp(d.picks[side])
-
   const banPhase = step?.kind === 'ban'
+  // pro-stat hints for the champion being considered: lane matchup vs the revealed enemy laner, duo synergy with allies
+  const enemySide: Side = userSide === 'blue' ? 'red' : 'blue'
+  const hints: string[] = []
+  if (sel && !banPhase && best) {
+    const foes = slotPlayers(d.picks[enemySide], rosters[enemySide])
+    const i = foes.findIndex((p) => p.role === best.p.role)
+    if (i >= 0) {
+      const e = laneEdge(sel, d.picks[enemySide][i], best.p.role)
+      if (Math.abs(e) >= 0.01) hints.push(`라인전 vs ${CHAMP_BY_ID[d.picks[enemySide][i]].name} ${e > 0 ? '+' : ''}${(e * 100).toFixed(1)}%`)
+    }
+    for (const m of d.picks[userSide]) {
+      const sy = synergy(sel, m)
+      if (Math.abs(sy) >= 0.02) hints.push(`${CHAMP_BY_ID[m].name} 시너지 ${sy > 0 ? '+' : ''}${(sy * 100).toFixed(1)}%`)
+    }
+  }
+
   const phase = done ? '밴픽 완료' : d.step < 6 ? '밴 단계 1' : d.step < 12 ? '픽 단계 1' : d.step < 16 ? '밴 단계 2' : '픽 단계 2'
   const caption = swapFrom !== null ? '교체할 챔피언을 선택하세요 (Esc: 취소)' : done ? '경기 준비 완료'
     : myTurn ? (banPhase ? '밴할 챔피언을 선택하세요' : '챔피언을 선택하세요')
@@ -323,7 +339,8 @@ export function DraftScreen() {
                     {sel ? (<>
                       <ChampIcon id={sel} size={46} />
                       <div className="text-sm"><b>{CHAMP_BY_ID[sel].name}</b> <TierBadge tier={tierOf(patch, sel)} /> <span className="text-xs text-[#a09b8c]">{CHAMP_BY_ID[sel].positions.map((p) => ROLE_KO[p]).join('/')}</span>
-                        {best && !banPhase && <p className="text-xs text-[#a09b8c]">숙련도 최고: {best.p.ign} ({best.m || '풀 밖'})</p>}</div>
+                        {best && !banPhase && <p className="text-xs text-[#a09b8c]">숙련도 최고: {best.p.ign} ({best.m || '풀 밖'})</p>}
+                        {hints.length > 0 && <p className="text-xs text-[#0ac8b9]">{hints.join(' · ')}</p>}</div>
                     </>) : <span className="text-sm text-[#a09b8c]">{myTurn ? '챔피언을 선택하세요' : '상대가 선택하는 중...'}</span>}
                   </div>
                   <button className={`lol-btn ${banPhase ? 'ban' : ''} ${myTurn && sel ? 'ready' : ''} ${myTurn ? '' : 'waiting'}`} disabled={!sel || !myTurn} onClick={confirm}>

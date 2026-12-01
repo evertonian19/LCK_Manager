@@ -1,6 +1,7 @@
 import { CHAMPIONS, CHAMP_BY_ID } from '../data'
 import { analyzeComp, typeMatchup } from '../engine/compAnalysis'
-import { currentStep, unavailable, type DraftState, type StepKind } from '../engine/draft'
+import { currentStep, slotPlayers, unavailable, type DraftState, type StepKind } from '../engine/draft'
+import { compNeeds, flex, lanePool, laneEdge, presence, roleProb, synergy } from './draftBrain'
 import { TIER_SCORE, metaFit, tierOf } from '../engine/meta'
 import type { Rng } from '../engine/rng'
 import type { Patch, Player, Pos, Side } from '../types'
@@ -48,6 +49,7 @@ export function banChoice({ d, side, patch, rng, mine, theirs }: Omit<AiCtx, 'ki
   const late = theirPicks.length >= 2
   const theirComp = theirPicks.length ? analyzeComp(theirPicks) : null
   const myComp = myPicks.length >= 2 ? analyzeComp(myPicks) : null
+  const myWho = slotPlayers(myPicks, mine)
   let pool = CHAMPIONS.filter((c) => !taken.has(c.id))
   const relevant = pool.filter((c) => theirOpen.some((p) => canPlay(c.id, p)))
   if (relevant.length) pool = relevant // never spend a ban on a champion only their filled roles could play
@@ -60,6 +62,12 @@ export function banChoice({ d, side, patch, rng, mine, theirs }: Omit<AiCtx, 'ki
     const scarcity = late && usable.length ? 1 + 0.3 * (1 - Math.min(1, theirOpen.length / 3)) : 1
     const own = Math.max(0, ...myOpen.filter((p) => canPlay(c.id, p)).map((p) => fit(c.id, p)))
     let s = TIER_SCORE[tierOf(patch, c.id)] * (late ? 0.4 : 0.6) + enemyUse * 3.2 * scarcity - own * 0.8
+    s += presence(c.id) * (late ? 0.8 : 2.2) // what pro teams actually contest
+    if (late && usable.length) {
+      // ban the answer to our laners and the partner that completes their duos (they have Xayah -> Rakan)
+      myWho.forEach((p, i) => { if (theirOpen.some((q) => q.role === p.role)) s += Math.max(0, laneEdge(c.id, myPicks[i], p.role)) * 10 })
+      for (const e of theirPicks) s += Math.max(0, synergy(c.id, e)) * 20
+    }
     if (late && theirComp) {
       const withC = analyzeComp([...theirPicks, c.id])
       s += (withC.dmgBalance - theirComp.dmgBalance) * 1.2 // completes their damage mix
@@ -70,31 +78,59 @@ export function banChoice({ d, side, patch, rng, mine, theirs }: Omit<AiCtx, 'ki
   return scored.sort((a, b) => b.s - a.s)[0].id
 }
 
-export function aiChoose({ d, side, patch, rng, mine, theirs, kind }: AiCtx): string {
-  const step = { kind: kind ?? currentStep(d)!.kind }
-  const taken = unavailable(d)
+export function aiChoose(ctx: AiCtx): string {
+  const kind = ctx.kind ?? currentStep(ctx.d)!.kind
+  return kind === 'ban' ? banChoice(ctx) : pickChoice(ctx)
+}
+
+/**
+ * Pro-style pick: comfort and patch power, then what a real draft cares about: priority picks and flex early,
+ * lane counters when the enemy laner is known (and blind-pick safety when it is not), synergy with allies,
+ * comp needs (frontline / engage / damage mix) and denying what the enemy's open players want.
+ */
+export function pickChoice({ d, side, patch, rng, mine, theirs }: Omit<AiCtx, 'kind'>): string {
   const enemy: Side = side === 'blue' ? 'red' : 'blue'
+  const taken = unavailable(d)
   const pool = CHAMPIONS.filter((c) => !taken.has(c.id))
+  const myPicks = d.picks[side], theirPicks = d.picks[enemy]
+  const open = openPlayers(myPicks, mine), theirOpen = openPlayers(theirPicks, theirs)
+  const enemyByRole: Partial<Record<Pos, string>> = {}
+  slotPlayers(theirPicks, theirs).forEach((p, i) => { enemyByRole[p.role] = theirPicks[i] })
+  const idx = myPicks.length, enemyLeft = 5 - theirPicks.length
+  const opp = theirPicks.length ? analyzeComp(theirPicks) : null
+  const needsBase = compNeeds(myPicks)
 
-  if (step.kind === 'ban') return banChoice({ d, side, patch, rng, mine, theirs })
-
-  const open = openPlayers(d.picks[side], mine)
-  const myPicks = d.picks[side]
-  const theirPicks = d.picks[enemy]
-  const candidates = pool.map((c) => {
-    const roleFit = Math.max(...open.map((p) => fit(c.id, p)))
+  let best = '', bestScore = -Infinity
+  for (const c of pool) {
     const comp = analyzeComp([...myPicks, c.id])
-    const opp = theirPicks.length ? analyzeComp(theirPicks) : null
-    const s =
-      roleFit * 4 +
-      TIER_SCORE[tierOf(patch, c.id)] * 0.55 +
-      metaFit(patch, c) * 1.2 +
-      comp.dmgBalance * (myPicks.length >= 2 ? 1.2 : 0.2) +
+    const shared =
+      TIER_SCORE[tierOf(patch, c.id)] * 0.55 + metaFit(patch, c) * 1.2 +
+      myPicks.reduce((a, m) => a + synergy(c.id, m), 0) * 10 +
+      (compNeeds([...myPicks, c.id]) - needsBase) +
       (opp ? typeMatchup(comp.type, opp.type) * 14 : 0) +
-      rng.range(0, 0.5)
-    return { id: c.id, s }
-  })
-  return candidates.sort((a, b) => b.s - a.s)[0].id
+      presence(c.id) * 1.5 + (idx <= 1 ? flex(c.id) * 0.9 + presence(c.id) * 0.8 : 0) +
+      (idx <= 2 && TIER_SCORE[tierOf(patch, c.id)] >= 3 ? Math.max(0, ...theirOpen.map((q) => fit(c.id, q))) * 0.9 : 0) // deny
+    let cBest = -Infinity
+    for (const p of open) {
+      const role = p.role
+      const foe = enemyByRole[role]
+      let s = shared + fit(c.id, p) * 4 + roleProb(c.id, role) * 1.2
+      if (foe) {
+        s += laneEdge(c.id, foe, role) * 18 // counter-pick against a revealed laner
+        if (idx >= 3 && (role === 'TOP' || role === 'MID')) s += 0.5 // pros keep the lane counters for last
+      } else if (enemyLeft > 0 && theirOpen.some((q) => q.role === role)) {
+        // blind pick: the enemy can still answer, so avoid champions with a nasty counter among the popular ones
+        let worst = 0
+        for (const x of lanePool(role)) if (x !== c.id && !taken.has(x)) worst = Math.min(worst, laneEdge(c.id, x, role) * Math.min(1, presence(x) / 0.25))
+        s += worst * 9
+        if (idx <= 1 && (role === 'TOP' || role === 'MID')) s -= 0.5 // hold top/mid for the counter
+      }
+      cBest = Math.max(cBest, s)
+    }
+    const total = cBest + rng.range(0, 0.9) // seeded noise so drafts vary
+    if (total > bestScore) { bestScore = total; best = c.id }
+  }
+  return best || pool[0].id
 }
 
 export type { Pos }
