@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { audio } from '../audio/audio'
 import { fillMissingPicks } from '../ai/draftAI'
 import { CHAMPIONS, CHAMP_BY_ID, TEAM_BY_ID } from '../data'
@@ -45,11 +45,41 @@ function BanRow({ side, d, fx, active }: { side: Side; d: DraftState; fx: Fx | n
         const id = d.bans[side][i]
         const just = fx?.kind === 'ban' && fx.side === side && fx.slot === i
         return (
-          <div key={i} className={`ban-slot ${id ? 'filled' : id === '' ? 'skipped' : ''} ${just ? 'just' : ''} ${active && i === nextBan ? 'active' : ''}`}>
+          <div key={i} data-ban-slot={`${side}-${i}`} className={`ban-slot ${id ? 'filled' : id === '' ? 'skipped' : ''} ${just ? 'just' : ''} ${active && i === nextBan ? 'active' : ''}`}>
             {id ? <img src={CHAMP_BY_ID[id].icon} alt="" /> : null}
           </div>
         )
       })}
+    </div>
+  )
+}
+
+/**
+ * Client-style ban reveal: the champion's art appears large, drains to greyscale, gets stamped with the ban sign,
+ * then shrinks and flies into its ban slot (the slot itself appears when the art lands).
+ */
+function BanReveal({ fx }: { fx: Fx }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const c = CHAMP_BY_ID[fx.champId]
+  useLayoutEffect(() => {
+    const el = ref.current, slot = document.querySelector(`[data-ban-slot="${fx.side}-${fx.slot}"]`)
+    if (!el || !slot) return
+    const r = slot.getBoundingClientRect()
+    const h = window.innerHeight * 0.62, w = h * 0.55 // loading art is 308x560
+    el.style.setProperty('--h', `${h}px`); el.style.setProperty('--w', `${w}px`)
+    el.style.setProperty('--dx', `${r.left + r.width / 2 - window.innerWidth / 2}px`)
+    el.style.setProperty('--dy', `${r.top + r.height / 2 - window.innerHeight * 0.47}px`)
+    el.style.setProperty('--s', `${r.width / w}`)
+  }, [fx.key]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!c) return null
+  return (
+    <div className="ban-reveal" ref={ref} aria-hidden>
+      <div className="ban-reveal-dim" />
+      <div className="ban-reveal-art">
+        <img src={c.splash} alt="" />
+        <svg className="ban-sign" viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" /><line x1="22" y1="78" x2="78" y2="22" /></svg>
+      </div>
+      <div className="ban-reveal-name"><b>{c.name}</b><span>금지</span></div>
     </div>
   )
 }
@@ -112,7 +142,6 @@ export function DraftScreen() {
   const prev = useRef<DraftState>(live!.draft)
   const deadline = useRef(Date.now() + DURATION * 1000)
   const lastTick = useRef(-1)
-  const shellRef = useRef<HTMLDivElement>(null)
   useEffect(() => { rng.current = new Rng(live?.gameSeed ?? 1) }, [live?.gameSeed])
 
   const d = live!.draft
@@ -145,13 +174,8 @@ export function DraftScreen() {
     prev.current = d
   }, [d, userSide])
   useEffect(() => {
-    // restart the screen-shake animation on every ban without remounting the screen
-    if (fx?.kind === 'ban' && shellRef.current) {
-      const el = shellRef.current
-      el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake')
-    }
     if (!fx) return
-    const t = setTimeout(() => setFx(null), 1100)
+    const t = setTimeout(() => setFx(null), fx.kind === 'ban' ? 1900 : 1100)
     return () => clearTimeout(t)
   }, [fx])
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 2000); return () => clearTimeout(t) }, [toast])
@@ -213,9 +237,9 @@ export function DraftScreen() {
   const frac = Math.max(0, Math.min(1, left / DURATION))
 
   return (
-    <div className="lol" ref={shellRef}>
+    <div className="lol">
       {fx?.kind === 'pick' && <div key={`f${fx.key}`} className="fx-flash" />}
-      {fx?.kind === 'ban' && (<><div key={`b${fx.key}`} className="fx-flash ban" /><div key={`l${fx.key}`} className="fx-slash" /><div key={`v${fx.key}`} className="vignette-red" /></>)}
+      {fx?.kind === 'ban' && (<><div key={`b${fx.key}`} className="fx-flash ban" /><BanReveal key={`r${fx.key}`} fx={fx} /></>)}
       {toast && <div className="toast">{toast}</div>}
 
       <div className="mx-auto max-w-7xl px-4 py-3">
