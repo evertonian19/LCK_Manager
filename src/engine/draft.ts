@@ -1,0 +1,78 @@
+import { CHAMP_BY_ID } from '../data'
+import type { Pos, Side } from '../types'
+import { ROLES } from '../types'
+
+export type StepKind = 'ban' | 'pick'
+export interface DraftStep { side: Side; kind: StepKind }
+
+// Pro draft: ban 3+3, pick B1 R1 R2 B2 B3 R3, ban R4 B4 R5 B5, pick R4 B4 B5 R5.
+export const DRAFT_ORDER: DraftStep[] = [
+  ...(['blue', 'red', 'blue', 'red', 'blue', 'red'] as Side[]).map((side) => ({ side, kind: 'ban' as const })),
+  ...(['blue', 'red', 'red', 'blue', 'blue', 'red'] as Side[]).map((side) => ({ side, kind: 'pick' as const })),
+  ...(['red', 'blue', 'red', 'blue'] as Side[]).map((side) => ({ side, kind: 'ban' as const })),
+  ...(['red', 'blue', 'blue', 'red'] as Side[]).map((side) => ({ side, kind: 'pick' as const })),
+]
+
+export interface DraftState {
+  step: number
+  bans: Record<Side, string[]>
+  picks: Record<Side, string[]>
+  /** Champions picked in earlier games of the series: unavailable to both teams (fearless). */
+  locked: string[]
+}
+
+export const newDraft = (locked: string[] = []): DraftState => ({
+  step: 0, bans: { blue: [], red: [] }, picks: { blue: [], red: [] }, locked: [...locked],
+})
+
+export const isDone = (d: DraftState) => d.step >= DRAFT_ORDER.length
+export const currentStep = (d: DraftState): DraftStep | null => (isDone(d) ? null : DRAFT_ORDER[d.step])
+
+export function unavailable(d: DraftState): Set<string> {
+  return new Set([...d.locked, ...d.bans.blue, ...d.bans.red, ...d.picks.blue, ...d.picks.red])
+}
+
+export function canSelect(d: DraftState, champId: string): boolean {
+  return !!CHAMP_BY_ID[champId] && !unavailable(d).has(champId) && !isDone(d)
+}
+
+/** Returns a new state; throws on an illegal action. */
+export function applyAction(d: DraftState, champId: string): DraftState {
+  const step = currentStep(d)
+  if (!step) throw new Error('draft finished')
+  if (!canSelect(d, champId)) throw new Error(`illegal champion: ${champId}`)
+  const next: DraftState = {
+    step: d.step + 1, locked: d.locked,
+    bans: { blue: [...d.bans.blue], red: [...d.bans.red] },
+    picks: { blue: [...d.picks.blue], red: [...d.picks.red] },
+  }
+  ;(step.kind === 'ban' ? next.bans : next.picks)[step.side].push(champId)
+  return next
+}
+
+/** Fearless carry-over: picks of finished games lock for the rest of the series. */
+export const lockAfterGame = (locked: string[], blue: string[], red: string[]) => [...new Set([...locked, ...blue, ...red])]
+
+export interface RoleFit { pos: Pos; champId: string; playerId: string }
+
+/** Best champion→player assignment (120 permutations) maximizing mastery and position fit. */
+export function assignRoles(
+  champIds: string[],
+  players: { id: string; role: Pos; pool: Record<string, number>; overall: number }[],
+): RoleFit[] {
+  const perms = (arr: number[]): number[][] =>
+    arr.length <= 1 ? [arr] : arr.flatMap((x, i) => perms([...arr.slice(0, i), ...arr.slice(i + 1)]).map((p) => [x, ...p]))
+  const score = (champ: string, p: (typeof players)[number]) => {
+    const c = CHAMP_BY_ID[champ]
+    const posFit = c.positions[0] === p.role ? 1 : c.positions.includes(p.role) ? 0.8 : 0.35
+    const mastery = p.pool[champ] ?? Math.max(25, p.overall - 45)
+    return mastery * posFit
+  }
+  let best: number[] = [], bestScore = -1
+  for (const perm of perms(champIds.map((_, i) => i))) {
+    const s = perm.reduce((acc, ci, pi) => acc + score(champIds[ci], players[pi]), 0)
+    if (s > bestScore) { bestScore = s; best = perm }
+  }
+  return players.map((p, pi) => ({ pos: p.role, playerId: p.id, champId: champIds[best[pi]] }))
+}
+export { ROLES }
