@@ -1,0 +1,1469 @@
+{
+ "players": [
+  {
+   "id": "T1-TOP",
+   "ign": "Zeus",
+   "team": "T1",
+   "role": "TOP",
+   "overall": 91,
+   "attrs": {
+    "laning": 98,
+    "teamfight": 91,
+    "macro": 88,
+    "mechanics": 87,
+    "mental": 97,
+    "consistency": 95,
+    "aggression": 93
+   },
+   "pool": {
+    "KSante": 97,
+    "Ornn": 97,
+    "Poppy": 84,
+    "Gnar": 83,
+    "Sett": 90,
+    "Aurora": 97,
+    "Gwen": 86,
+    "Jax": 75,
+    "Ambessa": 77,
+    "Aatrox": 88,
+    "Renekton": 73,
+    "Volibear": 83
+   },
+   "form": 50,
+   "confirmed": false
+  },
+  {
+   "id": "T1-JGL",
+   "ign": "Oner",
+   "team": "T1",
+   "role": "JGL",
+   "overall": 90,
+   "attrs": {
+    "laning": 81,
+    "teamfight": 86,
+    "macro": 95,
+    "mechanics": 85,
+    "mental": 96,
+    "consistency": 87,
+    "aggression": 91
+   },
+   "pool": {
+    "Skarner": 95,
+    "Sejuani": 89,
+    "Vi": 75,
+    "JarvanIV": 93,
+    "Nocturne": 78,
+    "Viego": 96,
+    "Zac": 93,
+    "MonkeyKing": 94,
+    "Kayn": 76,
+    "Rengar": 95,
+    "Khazix": 80,
+    "RekSai": 80
+   },
+   "form": 50,
+   "confirmed": true
+  },
+  {
+   "id": "T1-MID",
+   "ign": "Faker",
+   "team": "T1",
+   "role": "MID",
+   "overall": 90,
+   "attrs": {
+    "laning": 95,
+    "teamfight": 89,
+    "macro": 97,
+    "mechanics": 95,
+    "mental": 92,
+    "consistency": 91,
+    "aggression": 92
+   },
+   "pool": {
+    "Viktor": 79,
+    "Azir": 72,
+    "Ahri": 92,
+    "Galio": 82,
+    "Naafiri": 76,
+    "Aurora": 76,
+    "Orianna": 96,
+    "Corki": 92,
+    "Zed": 83,
+    "Zoe": 97,
+    "Lucian": 90,
+    "Fizz": 88
+   },
+   "form": 50,
+   "confirmed": true
+  },
+  {
+   "id": "T1-ADC",
+   "ign": "Peyz",
+   "team": "T1",
+   "role": "ADC",
+   "overall": 90,
+   "attrs": {
+    "laning": 94,
+    "teamfight": 98,
+    "macro": 93,
+    "mechanics": 88,
+    "mental": 87,
+    "consistency": 97,
+    "aggression": 93
+   },
+   "pool": {
+    "Kaisa": 81,
+    "Varus": 77,
+    "Jinx": 82,
+    "Jhin": 91,
+    "Aphelios": 92,
+    "Smolder": 75,
+    "Ashe": 79,
+    "Ezreal": 82,
+    "Draven": 75,
+    "Zeri": 90,
+    "Xayah": 95,
+    "Caitlyn": 75
+   },
+   "form": 50,
+   "confirmed": true
+  },
+  {
+   "id": "T1-SUP",
+   "ign": "Keria",
+   "team": "T1",
+   "role": "SUP",
+   "overall": 93,
+   "attrs": {
+    "laning": 95,
+    "teamfight": 99,
+    "macro": 99,
+    "mechanics": 93,
+    "mental": 96,
+    "consistency": 99,
+    "aggression": 90
+   },
+   "pool": {
+    "Rell": 80,
+    "Nautilus": 89,
+    "Thresh": 89,
+    "Rakan": 78,
+    "Braum": 96,
+    "Leona": 87,
+    "Sett": 93,
+    "Janna": 87,
+    "Taric": 86,
+    "Alistar": 89,
+    "Karma": 76,
+    "Velkoz": 98
+   },
+   "form": 50,
+   "confirmed": true
+  },
+  {
+   "id": "GEN-TOP",
+   "ign": "Siwoo",
+   "team": "GEN",
+   "role": "TOP",
+   "overall": 85,
+   "attrs": {
+    "laning": 87,
+    "teamfight": 81,
+    "macro": 80,
+    "mechanics": 84,
+    "mental": 83,
+    "consistency": 88,
+    "aggression": 88
+   },
+   "pool": {
+    "KSante": 80,
+    "Ornn": 88,
+    "Aatrox": 91,
+    "Maokai": 76,
+    "Gnar": 82,
+    "Poppy": 86,
+    "Pantheon": 71,
+    "Renekton": 71,
+    "Jax": 90
+   },
+   "form": 50,
+   "confirmed": true
+  },
+  {
+   "id": "GEN-JGL",
+   "ign": "Sharvel",
+   "team": "GEN",
+   "role": "JGL",
+   "overall": 84,
+   "attrs": {
+    "laning": 74,
+    "teamfight": 84,
+    "macro": 91,
+    "mechanics": 79,
+    "mental": 89,
+    "consistency": 89,
+    "aggression": 81
+   },
+   "pool": {
+    "Skarner": 86,
+    "Zac": 85,
+    "LeeSin": 81,
+    "Elise": 81,
+    "Vi": 91,
+    "MonkeyKing": 67,
+    "Sejuani": 91,
+    "Viego": 90,
+    "Graves": 74
+   },
+   "form": 50,
+   "confirmed": true
+  },
+  {
+   "id": "GEN-MID",
+   "ign": "Chovy",
+   "team": "GEN",
+   "role": "MID",
+   "overall": 96,
+   "attrs": {
+    "laning": 99,
+    "teamfight": 99,
+    "macro": 92,
+    "mechanics": 95,
+    "mental": 96,
+    "consistency": 97,
+    "aggression": 99
+   },
+   "pool": {
+    "Viktor": 91,
+    "Orianna": 98,
+    "Taliyah": 98,
+    "Ryze": 91,
+    "Azir": 90,
+    "Ahri": 97,
+    "Jayce": 96,
+    "Aurora": 88,
+    "Tristana": 98,
+    "Lissandra": 98,
+    "Talon": 82,
+    "Corki": 84
+   },
+   "form": 50,
+   "confirmed": true
+  },
+  {
+   "id": "GEN-ADC",
+   "ign": "Ruler",
+   "team": "GEN",
+   "role": "ADC",
+   "overall": 93,
+   "attrs": {
+    "laning": 90,
+    "teamfight": 91,
+    "macro": 93,
+    "mechanics": 99,
+    "mental": 94,
+    "consistency": 88,
+    "aggression": 96
+   },
+   "pool": {
+    "Varus": 84,
+    "Smolder": 89,
+    "Kaisa": 75,
+    "Jinx": 88,
+    "Jhin": 75,
+    "Caitlyn": 92,
+    "Ezreal": 83,
+    "Zeri": 86,
+    "Sivir": 79,
+    "Nilah": 76,
+    "MissFortune": 77,
+    "Aphelios": 98
+   },
+   "form": 50,
+   "confirmed": true
+  },
+  {
+   "id": "GEN-SUP",
+   "ign": "Cloud",
+   "team": "GEN",
+   "role": "SUP",
+   "overall": 76,
+   "attrs": {
+    "laning": 74,
+    "teamfight": 75,
+    "macro": 86,
+    "mechanics": 78,
+    "mental": 78,
+    "consistency": 74,
+    "aggression": 81
+   },
+   "pool": {
+    "Nautilus": 64,
+    "Rell": 83,
+    "Karma": 82,
+    "Leona": 68,
+    "Alistar": 69,
+    "Renata": 74,
+    "Braum": 62
+   },
+   "form": 50,
+   "confirmed": true
+  },
+  {
+   "id": "HLE-TOP",
+   "ign": "Kiin",
+   "team": "HLE",
+   "role": "TOP",
+   "overall": 89,
+   "attrs": {
+    "laning": 89,
+    "teamfight": 93,
+    "macro": 89,
+    "mechanics": 88,
+    "mental": 89,
+    "consistency": 93,
+    "aggression": 90
+   },
+   "pool": {
+    "Ornn": 79,
+    "Aatrox": 78,
+    "KSante": 75,
+    "Jayce": 73,
+    "Camille": 86,
+    "Rumble": 83,
+    "Poppy": 88,
+    "Gwen": 97,
+    "Yorick": 76,
+    "TahmKench": 76,
+    "Pantheon": 90,
+    "Tryndamere": 76
+   },
+   "form": 50,
+   "confirmed": false
+  },
+  {
+   "id": "HLE-JGL",
+   "ign": "Canyon",
+   "team": "HLE",
+   "role": "JGL",
+   "overall": 90,
+   "attrs": {
+    "laning": 85,
+    "teamfight": 89,
+    "macro": 89,
+    "mechanics": 90,
+    "mental": 91,
+    "consistency": 91,
+    "aggression": 86
+   },
+   "pool": {
+    "Skarner": 94,
+    "Viego": 90,
+    "Nocturne": 78,
+    "Graves": 83,
+    "JarvanIV": 90,
+    "Kindred": 79,
+    "Jax": 94,
+    "LeeSin": 81,
+    "Sejuani": 89,
+    "Ambessa": 95,
+    "Zac": 94,
+    "Maokai": 90
+   },
+   "form": 50,
+   "confirmed": false
+  },
+  {
+   "id": "HLE-MID",
+   "ign": "Zeka",
+   "team": "HLE",
+   "role": "MID",
+   "overall": 90,
+   "attrs": {
+    "laning": 88,
+    "teamfight": 95,
+    "macro": 86,
+    "mechanics": 89,
+    "mental": 87,
+    "consistency": 92,
+    "aggression": 88
+   },
+   "pool": {
+    "Syndra": 90,
+    "Ahri": 78,
+    "Aurora": 85,
+    "Orianna": 77,
+    "Viktor": 96,
+    "Azir": 84,
+    "Smolder": 73,
+    "Vex": 87,
+    "Ryze": 92,
+    "Lucian": 88,
+    "Corki": 88,
+    "Mel": 90
+   },
+   "form": 50,
+   "confirmed": true
+  },
+  {
+   "id": "HLE-ADC",
+   "ign": "Gumayusi",
+   "team": "HLE",
+   "role": "ADC",
+   "overall": 89,
+   "attrs": {
+    "laning": 92,
+    "teamfight": 97,
+    "macro": 83,
+    "mechanics": 96,
+    "mental": 90,
+    "consistency": 88,
+    "aggression": 93
+   },
+   "pool": {
+    "Kaisa": 90,
+    "Ezreal": 80,
+    "Varus": 84,
+    "Jinx": 93,
+    "Caitlyn": 96,
+    "Tristana": 72,
+    "MissFortune": 73,
+    "Vayne": 85,
+    "Nilah": 76,
+    "Corki": 92,
+    "Ashe": 95,
+    "Smolder": 94
+   },
+   "form": 50,
+   "confirmed": true
+  },
+  {
+   "id": "HLE-SUP",
+   "ign": "Career",
+   "team": "HLE",
+   "role": "SUP",
+   "overall": 78,
+   "attrs": {
+    "laning": 78,
+    "teamfight": 77,
+    "macro": 87,
+    "mechanics": 78,
+    "mental": 80,
+    "consistency": 83,
+    "aggression": 77
+   },
+   "pool": {
+    "Nautilus": 69,
+    "Rell": 73,
+    "Alistar": 83,
+    "Leona": 84,
+    "Lulu": 79,
+    "Thresh": 63,
+    "Braum": 67
+   },
+   "form": 50,
+   "confirmed": false
+  },
+  {
+   "id": "KT-TOP",
+   "ign": "PerfecT",
+   "team": "KT",
+   "role": "TOP",
+   "overall": 82,
+   "attrs": {
+    "laning": 91,
+    "teamfight": 82,
+    "macro": 87,
+    "mechanics": 86,
+    "mental": 81,
+    "consistency": 85,
+    "aggression": 82
+   },
+   "pool": {
+    "Ornn": 80,
+    "Renekton": 79,
+    "KSante": 74,
+    "Aatrox": 82,
+    "Camille": 90,
+    "Sett": 75,
+    "Gwen": 79,
+    "Gnar": 85,
+    "Jayce": 76
+   },
+   "form": 50,
+   "confirmed": true
+  },
+  {
+   "id": "KT-JGL",
+   "ign": "Raptor",
+   "team": "KT",
+   "role": "JGL",
+   "overall": 82,
+   "attrs": {
+    "laning": 76,
+    "teamfight": 85,
+    "macro": 86,
+    "mechanics": 79,
+    "mental": 85,
+    "consistency": 85,
+    "aggression": 85
+   },
+   "pool": {
+    "Viego": 84,
+    "LeeSin": 82,
+    "Graves": 81,
+    "MonkeyKing": 79,
+    "Kindred": 69,
+    "Lillia": 78,
+    "Elise": 74,
+    "Skarner": 73,
+    "Vi": 77
+   },
+   "form": 50,
+   "confirmed": true
+  },
+  {
+   "id": "KT-MID",
+   "ign": "Bdd",
+   "team": "KT",
+   "role": "MID",
+   "overall": 85,
+   "attrs": {
+    "laning": 89,
+    "teamfight": 81,
+    "macro": 84,
+    "mechanics": 84,
+    "mental": 89,
+    "consistency": 82,
+    "aggression": 87
+   },
+   "pool": {
+    "Orianna": 75,
+    "Aurora": 87,
+    "Ryze": 85,
+    "Azir": 90,
+    "Galio": 92,
+    "Tristana": 79,
+    "Viktor": 88,
+    "Taliyah": 75,
+    "Smolder": 74
+   },
+   "form": 50,
+   "confirmed": true
+  },
+  {
+   "id": "KT-ADC",
+   "ign": "Taeyoon",
+   "team": "KT",
+   "role": "ADC",
+   "overall": 80,
+   "attrs": {
+    "laning": 76,
+    "teamfight": 83,
+    "macro": 73,
+    "mechanics": 79,
+    "mental": 83,
+    "consistency": 82,
+    "aggression": 83
+   },
+   "pool": {
+    "Kaisa": 65,
+    "Sivir": 85,
+    "Ezreal": 88,
+    "Ashe": 64,
+    "Jinx": 70,
+    "Draven": 68,
+    "Caitlyn": 76,
+    "Varus": 77,
+    "Tristana": 63
+   },
+   "form": 50,
+   "confirmed": false
+  },
+  {
+   "id": "KT-SUP",
+   "ign": "Kellin",
+   "team": "KT",
+   "role": "SUP",
+   "overall": 79,
+   "attrs": {
+    "laning": 82,
+    "teamfight": 82,
+    "macro": 80,
+    "mechanics": 80,
+    "mental": 86,
+    "consistency": 85,
+    "aggression": 73
+   },
+   "pool": {
+    "Rell": 74,
+    "Braum": 83,
+    "Nautilus": 86,
+    "Karma": 64,
+    "Renata": 73,
+    "Alistar": 72,
+    "Rakan": 76
+   },
+   "form": 50,
+   "confirmed": false
+  },
+  {
+   "id": "DK-TOP",
+   "ign": "Doran",
+   "team": "DK",
+   "role": "TOP",
+   "overall": 87,
+   "attrs": {
+    "laning": 95,
+    "teamfight": 91,
+    "macro": 89,
+    "mechanics": 83,
+    "mental": 82,
+    "consistency": 87,
+    "aggression": 88
+   },
+   "pool": {
+    "Aatrox": 71,
+    "Jax": 81,
+    "Ornn": 93,
+    "Pantheon": 79,
+    "Ambessa": 75,
+    "KSante": 89,
+    "Renekton": 85,
+    "Rumble": 84,
+    "Sett": 82
+   },
+   "form": 50,
+   "confirmed": true
+  },
+  {
+   "id": "DK-JGL",
+   "ign": "Kanavi",
+   "team": "DK",
+   "role": "JGL",
+   "overall": 86,
+   "attrs": {
+    "laning": 86,
+    "teamfight": 89,
+    "macro": 91,
+    "mechanics": 82,
+    "mental": 91,
+    "consistency": 83,
+    "aggression": 90
+   },
+   "pool": {
+    "Graves": 74,
+    "Viego": 87,
+    "Skarner": 89,
+    "Hecarim": 70,
+    "Vi": 80,
+    "Jax": 85,
+    "Ambessa": 88,
+    "MonkeyKing": 93,
+    "Zac": 85
+   },
+   "form": 50,
+   "confirmed": true
+  },
+  {
+   "id": "DK-MID",
+   "ign": "ShowMaker",
+   "team": "DK",
+   "role": "MID",
+   "overall": 88,
+   "attrs": {
+    "laning": 88,
+    "teamfight": 83,
+    "macro": 85,
+    "mechanics": 86,
+    "mental": 83,
+    "consistency": 89,
+    "aggression": 83
+   },
+   "pool": {
+    "Orianna": 86,
+    "Naafiri": 71,
+    "Azir": 88,
+    "Taliyah": 92,
+    "Ryze": 88,
+    "Syndra": 71,
+    "Ahri": 83,
+    "Hwei": 78,
+    "Smolder": 93,
+    "Viktor": 80,
+    "Veigar": 88,
+    "Mel": 77
+   },
+   "form": 50,
+   "confirmed": true
+  },
+  {
+   "id": "DK-ADC",
+   "ign": "Smash",
+   "team": "DK",
+   "role": "ADC",
+   "overall": 84,
+   "attrs": {
+    "laning": 85,
+    "teamfight": 89,
+    "macro": 79,
+    "mechanics": 81,
+    "mental": 79,
+    "consistency": 84,
+    "aggression": 89
+   },
+   "pool": {
+    "Kaisa": 88,
+    "Jinx": 75,
+    "Ezreal": 85,
+    "Kalista": 73,
+    "Draven": 67,
+    "Jhin": 83,
+    "Zeri": 67,
+    "Varus": 81,
+    "Aphelios": 81
+   },
+   "form": 50,
+   "confirmed": true
+  },
+  {
+   "id": "DK-SUP",
+   "ign": "Delight",
+   "team": "DK",
+   "role": "SUP",
+   "overall": 80,
+   "attrs": {
+    "laning": 84,
+    "teamfight": 77,
+    "macro": 90,
+    "mechanics": 84,
+    "mental": 82,
+    "consistency": 87,
+    "aggression": 73
+   },
+   "pool": {
+    "Alistar": 82,
+    "Braum": 76,
+    "Milio": 88,
+    "Rell": 69,
+    "Rakan": 72,
+    "Thresh": 70,
+    "Pantheon": 77,
+    "Karma": 88,
+    "Nautilus": 79
+   },
+   "form": 50,
+   "confirmed": true
+  },
+  {
+   "id": "NS-TOP",
+   "ign": "Kingen",
+   "team": "NS",
+   "role": "TOP",
+   "overall": 82,
+   "attrs": {
+    "laning": 84,
+    "teamfight": 87,
+    "macro": 81,
+    "mechanics": 86,
+    "mental": 87,
+    "consistency": 85,
+    "aggression": 88
+   },
+   "pool": {
+    "KSante": 71,
+    "Aatrox": 88,
+    "Renekton": 66,
+    "Gnar": 67,
+    "Ornn": 81,
+    "Gwen": 71,
+    "Sett": 76,
+    "MonkeyKing": 88,
+    "Sion": 71
+   },
+   "form": 50,
+   "confirmed": true
+  },
+  {
+   "id": "NS-JGL",
+   "ign": "Pyosik",
+   "team": "NS",
+   "role": "JGL",
+   "overall": 85,
+   "attrs": {
+    "laning": 78,
+    "teamfight": 80,
+    "macro": 93,
+    "mechanics": 84,
+    "mental": 92,
+    "consistency": 86,
+    "aggression": 83
+   },
+   "pool": {
+    "Vi": 72,
+    "Skarner": 71,
+    "Zac": 89,
+    "JarvanIV": 77,
+    "Nocturne": 84,
+    "MonkeyKing": 79,
+    "Sejuani": 80,
+    "Lillia": 82,
+    "Graves": 69
+   },
+   "form": 50,
+   "confirmed": true
+  },
+  {
+   "id": "NS-MID",
+   "ign": "Calix",
+   "team": "NS",
+   "role": "MID",
+   "overall": 84,
+   "attrs": {
+    "laning": 85,
+    "teamfight": 89,
+    "macro": 84,
+    "mechanics": 92,
+    "mental": 79,
+    "consistency": 89,
+    "aggression": 83
+   },
+   "pool": {
+    "Azir": 68,
+    "Ahri": 85,
+    "Hwei": 89,
+    "Orianna": 74,
+    "Syndra": 83,
+    "Viktor": 80,
+    "Taliyah": 83,
+    "Rumble": 76,
+    "Aurora": 67
+   },
+   "form": 50,
+   "confirmed": true
+  },
+  {
+   "id": "NS-ADC",
+   "ign": "Deft",
+   "team": "NS",
+   "role": "ADC",
+   "overall": 85,
+   "attrs": {
+    "laning": 83,
+    "teamfight": 90,
+    "macro": 84,
+    "mechanics": 89,
+    "mental": 88,
+    "consistency": 86,
+    "aggression": 87
+   },
+   "pool": {
+    "Ezreal": 73,
+    "Kaisa": 85,
+    "Jinx": 86,
+    "Draven": 82,
+    "Zeri": 82,
+    "Varus": 76,
+    "Sivir": 80,
+    "Smolder": 93,
+    "Ashe": 74
+   },
+   "form": 50,
+   "confirmed": true
+  },
+  {
+   "id": "NS-SUP",
+   "ign": "Andil",
+   "team": "NS",
+   "role": "SUP",
+   "overall": 80,
+   "attrs": {
+    "laning": 83,
+    "teamfight": 81,
+    "macro": 88,
+    "mechanics": 84,
+    "mental": 86,
+    "consistency": 82,
+    "aggression": 85
+   },
+   "pool": {
+    "Rell": 85,
+    "Renata": 77,
+    "Milio": 79,
+    "Alistar": 84,
+    "Karma": 85,
+    "Braum": 83,
+    "Rakan": 83,
+    "Ashe": 82,
+    "Nautilus": 76
+   },
+   "form": 50,
+   "confirmed": true
+  },
+  {
+   "id": "BNK-TOP",
+   "ign": "Thanatos",
+   "team": "BNK",
+   "role": "TOP",
+   "overall": 80,
+   "attrs": {
+    "laning": 82,
+    "teamfight": 84,
+    "macro": 81,
+    "mechanics": 83,
+    "mental": 81,
+    "consistency": 85,
+    "aggression": 85
+   },
+   "pool": {
+    "Maokai": 75,
+    "Renekton": 81,
+    "Aurora": 63,
+    "Ornn": 86,
+    "MonkeyKing": 66,
+    "KSante": 77,
+    "Jayce": 72,
+    "Aatrox": 73,
+    "Ryze": 74
+   },
+   "form": 50,
+   "confirmed": true
+  },
+  {
+   "id": "BNK-JGL",
+   "ign": "Vincenzo",
+   "team": "BNK",
+   "role": "JGL",
+   "overall": 80,
+   "attrs": {
+    "laning": 72,
+    "teamfight": 85,
+    "macro": 88,
+    "mechanics": 82,
+    "mental": 80,
+    "consistency": 74,
+    "aggression": 86
+   },
+   "pool": {
+    "Viego": 87,
+    "Kindred": 73,
+    "Sejuani": 82,
+    "LeeSin": 65,
+    "MonkeyKing": 81,
+    "JarvanIV": 79,
+    "Skarner": 82,
+    "Lillia": 71,
+    "Vi": 63
+   },
+   "form": 50,
+   "confirmed": true
+  },
+  {
+   "id": "BNK-MID",
+   "ign": "VicLa",
+   "team": "BNK",
+   "role": "MID",
+   "overall": 80,
+   "attrs": {
+    "laning": 76,
+    "teamfight": 78,
+    "macro": 84,
+    "mechanics": 78,
+    "mental": 85,
+    "consistency": 75,
+    "aggression": 80
+   },
+   "pool": {
+    "Viktor": 80,
+    "Orianna": 63,
+    "Ahri": 72,
+    "Hwei": 86,
+    "Azir": 87,
+    "Corki": 66,
+    "Kassadin": 71,
+    "Jayce": 79,
+    "Syndra": 82
+   },
+   "form": 50,
+   "confirmed": true
+  },
+  {
+   "id": "BNK-ADC",
+   "ign": "Noah",
+   "team": "BNK",
+   "role": "ADC",
+   "overall": 78,
+   "attrs": {
+    "laning": 74,
+    "teamfight": 87,
+    "macro": 80,
+    "mechanics": 78,
+    "mental": 84,
+    "consistency": 84,
+    "aggression": 80
+   },
+   "pool": {
+    "Kaisa": 66,
+    "Jinx": 74,
+    "Kalista": 86,
+    "Sivir": 85,
+    "Draven": 85,
+    "Varus": 71,
+    "Smolder": 75
+   },
+   "form": 50,
+   "confirmed": false
+  },
+  {
+   "id": "BNK-SUP",
+   "ign": "BNK-Sup",
+   "team": "BNK",
+   "role": "SUP",
+   "overall": 70,
+   "attrs": {
+    "laning": 67,
+    "teamfight": 73,
+    "macro": 74,
+    "mechanics": 71,
+    "mental": 67,
+    "consistency": 70,
+    "aggression": 72
+   },
+   "pool": {
+    "Rell": 56,
+    "Rakan": 73,
+    "Nautilus": 58,
+    "Alistar": 56,
+    "Braum": 59,
+    "Sett": 68,
+    "Milio": 68
+   },
+   "form": 50,
+   "confirmed": false
+  },
+  {
+   "id": "DNS-TOP",
+   "ign": "DuDu",
+   "team": "DNS",
+   "role": "TOP",
+   "overall": 82,
+   "attrs": {
+    "laning": 90,
+    "teamfight": 76,
+    "macro": 80,
+    "mechanics": 82,
+    "mental": 80,
+    "consistency": 88,
+    "aggression": 79
+   },
+   "pool": {
+    "KSante": 68,
+    "Ornn": 68,
+    "Rumble": 79,
+    "Renekton": 65,
+    "Maokai": 81,
+    "Aatrox": 90,
+    "Aurora": 88,
+    "Jax": 81,
+    "Ambessa": 89
+   },
+   "form": 50,
+   "confirmed": true
+  },
+  {
+   "id": "DNS-JGL",
+   "ign": "Cuzz",
+   "team": "DNS",
+   "role": "JGL",
+   "overall": 83,
+   "attrs": {
+    "laning": 79,
+    "teamfight": 78,
+    "macro": 84,
+    "mechanics": 85,
+    "mental": 90,
+    "consistency": 79,
+    "aggression": 83
+   },
+   "pool": {
+    "Skarner": 70,
+    "Sejuani": 70,
+    "Kindred": 77,
+    "Elise": 85,
+    "Viego": 84,
+    "Vi": 68,
+    "Nocturne": 76,
+    "Nidalee": 67,
+    "Poppy": 83
+   },
+   "form": 50,
+   "confirmed": true
+  },
+  {
+   "id": "DNS-MID",
+   "ign": "ucal",
+   "team": "DNS",
+   "role": "MID",
+   "overall": 78,
+   "attrs": {
+    "laning": 84,
+    "teamfight": 80,
+    "macro": 81,
+    "mechanics": 76,
+    "mental": 73,
+    "consistency": 78,
+    "aggression": 78
+   },
+   "pool": {
+    "Viktor": 69,
+    "Orianna": 77,
+    "Naafiri": 82,
+    "Ryze": 79,
+    "Galio": 82,
+    "Tristana": 70,
+    "Akshan": 78
+   },
+   "form": 50,
+   "confirmed": true
+  },
+  {
+   "id": "DNS-ADC",
+   "ign": "deokdam",
+   "team": "DNS",
+   "role": "ADC",
+   "overall": 84,
+   "attrs": {
+    "laning": 88,
+    "teamfight": 85,
+    "macro": 87,
+    "mechanics": 86,
+    "mental": 84,
+    "consistency": 89,
+    "aggression": 81
+   },
+   "pool": {
+    "Aphelios": 77,
+    "Jhin": 68,
+    "Sivir": 76,
+    "Tristana": 68,
+    "Jinx": 91,
+    "Ezreal": 78,
+    "Smolder": 74,
+    "Draven": 87,
+    "Kalista": 76
+   },
+   "form": 50,
+   "confirmed": true
+  },
+  {
+   "id": "DNS-SUP",
+   "ign": "Bluffing",
+   "team": "DNS",
+   "role": "SUP",
+   "overall": 76,
+   "attrs": {
+    "laning": 75,
+    "teamfight": 78,
+    "macro": 86,
+    "mechanics": 72,
+    "mental": 77,
+    "consistency": 76,
+    "aggression": 76
+   },
+   "pool": {
+    "Alistar": 62,
+    "Rakan": 63,
+    "Renata": 72,
+    "Thresh": 72,
+    "Rell": 79,
+    "Nautilus": 80,
+    "Lux": 79
+   },
+   "form": 50,
+   "confirmed": true
+  },
+  {
+   "id": "DRX-TOP",
+   "ign": "Haetae",
+   "team": "DRX",
+   "role": "TOP",
+   "overall": 78,
+   "attrs": {
+    "laning": 81,
+    "teamfight": 79,
+    "macro": 82,
+    "mechanics": 81,
+    "mental": 75,
+    "consistency": 75,
+    "aggression": 78
+   },
+   "pool": {
+    "Aatrox": 69,
+    "Ornn": 62,
+    "Gwen": 73,
+    "Renekton": 69,
+    "Poppy": 63,
+    "Camille": 67,
+    "Ryze": 69
+   },
+   "form": 50,
+   "confirmed": false
+  },
+  {
+   "id": "DRX-JGL",
+   "ign": "Lucid",
+   "team": "DRX",
+   "role": "JGL",
+   "overall": 80,
+   "attrs": {
+    "laning": 75,
+    "teamfight": 84,
+    "macro": 81,
+    "mechanics": 85,
+    "mental": 75,
+    "consistency": 85,
+    "aggression": 79
+   },
+   "pool": {
+    "Skarner": 87,
+    "Vi": 69,
+    "Zac": 66,
+    "JarvanIV": 71,
+    "Nocturne": 87,
+    "Lillia": 79,
+    "Sejuani": 81,
+    "Viego": 64,
+    "Hecarim": 76
+   },
+   "form": 50,
+   "confirmed": false
+  },
+  {
+   "id": "DRX-MID",
+   "ign": "Scout",
+   "team": "DRX",
+   "role": "MID",
+   "overall": 85,
+   "attrs": {
+    "laning": 92,
+    "teamfight": 88,
+    "macro": 90,
+    "mechanics": 90,
+    "mental": 79,
+    "consistency": 79,
+    "aggression": 91
+   },
+   "pool": {
+    "Azir": 74,
+    "Ahri": 74,
+    "Naafiri": 77,
+    "Syndra": 68,
+    "Ryze": 83,
+    "Taliyah": 69,
+    "Galio": 67,
+    "Smolder": 85,
+    "Orianna": 71
+   },
+   "form": 50,
+   "confirmed": false
+  },
+  {
+   "id": "DRX-ADC",
+   "ign": "Viper",
+   "team": "DRX",
+   "role": "ADC",
+   "overall": 88,
+   "attrs": {
+    "laning": 91,
+    "teamfight": 92,
+    "macro": 91,
+    "mechanics": 96,
+    "mental": 90,
+    "consistency": 88,
+    "aggression": 86
+   },
+   "pool": {
+    "Jinx": 90,
+    "Ezreal": 87,
+    "Aphelios": 78,
+    "Kalista": 80,
+    "Draven": 81,
+    "Lucian": 82,
+    "Jhin": 93,
+    "Kaisa": 94,
+    "Caitlyn": 91,
+    "Varus": 76,
+    "Sivir": 75,
+    "Corki": 83
+   },
+   "form": 50,
+   "confirmed": false
+  },
+  {
+   "id": "DRX-SUP",
+   "ign": "Duro",
+   "team": "DRX",
+   "role": "SUP",
+   "overall": 78,
+   "attrs": {
+    "laning": 75,
+    "teamfight": 84,
+    "macro": 81,
+    "mechanics": 76,
+    "mental": 84,
+    "consistency": 84,
+    "aggression": 71
+   },
+   "pool": {
+    "Alistar": 83,
+    "Braum": 70,
+    "Rakan": 83,
+    "Milio": 82,
+    "Nautilus": 75,
+    "Lulu": 66,
+    "Pantheon": 84
+   },
+   "form": 50,
+   "confirmed": false
+  },
+  {
+   "id": "BRO-TOP",
+   "ign": "Casting",
+   "team": "BRO",
+   "role": "TOP",
+   "overall": 76,
+   "attrs": {
+    "laning": 84,
+    "teamfight": 75,
+    "macro": 70,
+    "mechanics": 76,
+    "mental": 74,
+    "consistency": 74,
+    "aggression": 79
+   },
+   "pool": {
+    "Rumble": 83,
+    "Gnar": 63,
+    "Jax": 78,
+    "Ornn": 75,
+    "Renekton": 58,
+    "Ambessa": 62,
+    "Pantheon": 70
+   },
+   "form": 50,
+   "confirmed": true
+  },
+  {
+   "id": "BRO-JGL",
+   "ign": "Gideon",
+   "team": "BRO",
+   "role": "JGL",
+   "overall": 78,
+   "attrs": {
+    "laning": 72,
+    "teamfight": 79,
+    "macro": 80,
+    "mechanics": 77,
+    "mental": 74,
+    "consistency": 72,
+    "aggression": 75
+   },
+   "pool": {
+    "Viego": 66,
+    "Skarner": 84,
+    "Vi": 75,
+    "Graves": 78,
+    "JarvanIV": 82,
+    "Sejuani": 68,
+    "Lillia": 86
+   },
+   "form": 50,
+   "confirmed": true
+  },
+  {
+   "id": "BRO-MID",
+   "ign": "Roamer",
+   "team": "BRO",
+   "role": "MID",
+   "overall": 82,
+   "attrs": {
+    "laning": 89,
+    "teamfight": 81,
+    "macro": 79,
+    "mechanics": 81,
+    "mental": 86,
+    "consistency": 86,
+    "aggression": 77
+   },
+   "pool": {
+    "Viktor": 80,
+    "Azir": 82,
+    "Ahri": 85,
+    "Aurora": 71,
+    "Orianna": 85,
+    "Rumble": 86,
+    "Ryze": 75,
+    "Taliyah": 89,
+    "Akshan": 84
+   },
+   "form": 50,
+   "confirmed": true
+  },
+  {
+   "id": "BRO-ADC",
+   "ign": "Teddy",
+   "team": "BRO",
+   "role": "ADC",
+   "overall": 84,
+   "attrs": {
+    "laning": 82,
+    "teamfight": 84,
+    "macro": 81,
+    "mechanics": 81,
+    "mental": 85,
+    "consistency": 85,
+    "aggression": 85
+   },
+   "pool": {
+    "Ezreal": 69,
+    "Kaisa": 71,
+    "Zeri": 66,
+    "Smolder": 83,
+    "Tristana": 72,
+    "Varus": 77,
+    "Sivir": 82,
+    "Caitlyn": 86,
+    "Ashe": 87
+   },
+   "form": 50,
+   "confirmed": true
+  },
+  {
+   "id": "BRO-SUP",
+   "ign": "Namgung",
+   "team": "BRO",
+   "role": "SUP",
+   "overall": 76,
+   "attrs": {
+    "laning": 72,
+    "teamfight": 81,
+    "macro": 77,
+    "mechanics": 70,
+    "mental": 80,
+    "consistency": 80,
+    "aggression": 78
+   },
+   "pool": {
+    "Nautilus": 71,
+    "Alistar": 73,
+    "Braum": 67,
+    "Rakan": 76,
+    "Lulu": 77,
+    "Rell": 64,
+    "Thresh": 83
+   },
+   "form": 50,
+   "confirmed": true
+  }
+ ]
+}
