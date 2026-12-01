@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "fetch-ddragon": "tsx scripts/fetch-ddragon.ts",
     "test": "vitest run",
-    "build-data": "tsx scripts/build-data.ts"
+    "build-data": "tsx scripts/build-data.ts",
+    "fetch-photos": "tsx scripts/fetch-photos.ts"
   },
   "dependencies": {
     "react": "^19.3.1",
