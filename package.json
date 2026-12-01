@@ -14,7 +14,8 @@
     "fetch-photos": "tsx scripts/fetch-photos.ts",
     "fetch-logos": "tsx scripts/fetch-logos.ts",
     "sync-data": "tsx scripts/data/sync.ts",
-    "verify-data": "tsx scripts/data/verify.ts"
+    "verify-data": "tsx scripts/data/verify.ts",
+    "sync-draft": "tsx scripts/data/draft-stats.ts"
   },
   "dependencies": {
     "react": "^19.3.1",
