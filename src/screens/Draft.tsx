@@ -1,35 +1,100 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { aiDraftStep, rosterOf, setupFromDraft } from '../engine/series'
+import { audio } from '../audio/audio'
+import { fillMissingPicks } from '../ai/draftAI'
 import { CHAMPIONS, CHAMP_BY_ID, TEAM_BY_ID } from '../data'
 import { ChampIcon, TeamBadge, TierBadge } from '../components/Portraits'
-import { Btn, Card } from '../components/ui'
 import { COMP_LABEL, analyzeComp } from '../engine/compAnalysis'
-import { DRAFT_ORDER, applyAction, currentStep, isDone, unavailable, type DraftState } from '../engine/draft'
+import { DRAFT_ORDER, applyAction, currentStep, isDone, skipAction, unavailable, type DraftState } from '../engine/draft'
 import { simulateMatch } from '../engine/matchSim'
 import { TIER_SCORE, tierOf } from '../engine/meta'
 import { Rng } from '../engine/rng'
+import { aiDraftStep, rosterOf, setupFromDraft } from '../engine/series'
 import { currentPatch, useGame } from '../store/gameStore'
 import type { Pos, Side } from '../types'
+import '../styles/draft.css'
 
 const TABS: (Pos | 'ALL')[] = ['ALL', 'TOP', 'JGL', 'MID', 'ADC', 'SUP']
+const ROLE_KO: Record<Pos, string> = { TOP: '탑', JGL: '정글', MID: '미드', ADC: '원딜', SUP: '서폿' }
 
-function Column({ side, teamId, d, active }: { side: Side; teamId: string; d: DraftState; active: boolean }) {
-  const color = side === 'blue' ? '#3b82f6' : '#ef4444'
+const draftSeconds = () => {
+  const q = Number(new URLSearchParams(window.location.search).get('draftTime'))
+  return q > 0 ? q : 30
+}
+
+interface Fx { key: number; kind: 'ban' | 'pick'; side: Side; slot: number; champId: string }
+
+/** Best-fit player label for each pick so far (greedy by mastery x position fit). */
+function previewAssign(picks: string[], roster: ReturnType<typeof rosterOf>) {
+  const left = [...roster]
+  return picks.map((id) => {
+    let bi = 0, bs = -1
+    left.forEach((p, i) => {
+      const c = CHAMP_BY_ID[id]
+      const s = (p.pool[id] ?? Math.max(20, p.overall - 50)) * (c.positions[0] === p.role ? 1 : c.positions.includes(p.role) ? 0.85 : 0.3)
+      if (s > bs) { bs = s; bi = i }
+    })
+    return left.splice(bi, 1)[0]
+  })
+}
+
+function BanRow({ side, d, fx, active }: { side: Side; d: DraftState; fx: Fx | null; active: boolean }) {
+  const nextBan = d.bans[side].length
   return (
-    <div className="w-44 shrink-0 space-y-2">
-      <div className="flex items-center gap-2 rounded-lg p-2" style={{ background: color + '22', outline: active ? `2px solid ${color}` : 'none' }}>
-        <TeamBadge id={teamId} size={22} /><span className="text-sm font-bold">{TEAM_BY_ID[teamId].short}</span><span className="text-xs text-zinc-400">{side === 'blue' ? '블루' : '레드'}</span>
+    <div className="flex gap-1.5">
+      {[0, 1, 2, 3, 4].map((i) => {
+        const id = d.bans[side][i]
+        const just = fx?.kind === 'ban' && fx.side === side && fx.slot === i
+        return (
+          <div key={i} className={`ban-slot ${id ? 'filled' : id === '' ? 'skipped' : ''} ${just ? 'just' : ''} ${active && i === nextBan ? 'active' : ''}`}>
+            {id ? <img src={CHAMP_BY_ID[id].icon} alt="" /> : null}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function PickColumn({ side, teamId, d, fx, active, preview, roster }: {
+  side: Side; teamId: string; d: DraftState; fx: Fx | null; active: boolean; preview: string | null; roster: ReturnType<typeof rosterOf>
+}) {
+  const right = side === 'red'
+  const picks = d.picks[side]
+  const who = previewAssign(picks, roster)
+  const nextSlot = picks.length
+  return (
+    <div className="w-52 shrink-0 space-y-2">
+      <div className={`flex items-center gap-2 ${right ? 'flex-row-reverse' : ''}`}>
+        <TeamBadge id={teamId} size={22} />
+        <span className="lol-title text-sm font-bold">{TEAM_BY_ID[teamId].short}</span>
+        <span className="text-[11px] text-[#a09b8c]">{side === 'blue' ? '블루 팀' : '레드 팀'}</span>
       </div>
-      {Array.from({ length: 5 }, (_, i) => d.picks[side][i]).map((id, i) => (
-        <div key={i} className="flex h-14 items-center gap-2 rounded-lg bg-zinc-900 p-1" style={{ border: `1px solid ${color}55` }}>
-          {id ? (<><ChampIcon id={id} size={48} /><span className="text-xs">{CHAMP_BY_ID[id].name}</span></>) : <span className="px-2 text-xs text-zinc-600">픽 {i + 1}</span>}
-        </div>
-      ))}
-      <div className="flex flex-wrap gap-1">
-        {Array.from({ length: 5 }, (_, i) => d.bans[side][i]).map((id, i) => (
-          <div key={i} className="h-8 w-8 rounded bg-zinc-900">{id ? <ChampIcon id={id} size={32} dim /> : null}</div>
-        ))}
-      </div>
+      {Array.from({ length: 5 }, (_, i) => {
+        const id = picks[i]
+        const isNext = active && i === nextSlot
+        const showPreview = isNext && !!preview
+        const champ = id ? CHAMP_BY_ID[id] : showPreview ? CHAMP_BY_ID[preview!] : null
+        const just = fx?.kind === 'pick' && fx.side === side && fx.slot === i
+        const auto = id && d.autoFilled[side].includes(id)
+        return (
+          <div
+            key={`${i}-${id ?? ''}`}
+            className={`pick-card ${side} ${right ? 'right' : ''} ${champ ? '' : 'empty'} ${showPreview ? 'preview' : ''} ${isNext ? 'active' : ''} ${just ? 'just' : ''}`}
+            style={champ ? { backgroundImage: `url(${champ.splash})` } : undefined}
+          >
+            {just && <span className="ring" />}
+            <div className="meta">
+              {id ? (
+                <>
+                  <span className="text-sm font-bold drop-shadow">{CHAMP_BY_ID[id].name}</span>
+                  <span className="text-[11px] text-[#c8aa6e]">{who[i]?.ign}{auto ? ' · 자동 배정' : ''}</span>
+                </>
+              ) : (
+                <span className="text-xs text-[#a09b8c]">{isNext ? (showPreview ? `${champ!.name} 선택 중...` : '선택 중...') : `픽 ${i + 1}`}</span>
+              )}
+            </div>
+          </div>
+        )
+      })}
     </div>
   )
 }
@@ -39,7 +104,15 @@ export function DraftScreen() {
   const [sel, setSel] = useState<string | null>(null)
   const [tab, setTab] = useState<Pos | 'ALL'>('ALL')
   const [q, setQ] = useState('')
+  const [fx, setFx] = useState<Fx | null>(null)
+  const [toast, setToast] = useState<string | null>(null)
+  const DURATION = useMemo(draftSeconds, [])
+  const [left, setLeft] = useState(DURATION)
   const rng = useRef(new Rng(live?.gameSeed ?? 1))
+  const prev = useRef<DraftState>(live!.draft)
+  const deadline = useRef(Date.now() + DURATION * 1000)
+  const lastTick = useRef(-1)
+  const shellRef = useRef<HTMLDivElement>(null)
   useEffect(() => { rng.current = new Rng(live?.gameSeed ?? 1) }, [live?.gameSeed])
 
   const d = live!.draft
@@ -48,85 +121,180 @@ export function DraftScreen() {
   const userSide: Side = live!.blue === userTeam ? 'blue' : 'red'
   const myTurn = !!step && step.side === userSide
   const taken = unavailable(d)
+  const done = isDone(d)
+  const rosters = useMemo(() => ({ blue: rosterOf(live!.blue), red: rosterOf(live!.red) }), [live!.blue, live!.red]) // eslint-disable-line react-hooks/exhaustive-deps
+  const mine = rosters[userSide]
 
+  // effects and sounds for every ban/pick, whether made by the user or the AI
+  useEffect(() => {
+    const p = prev.current
+    if (d.step > p.step) {
+      const s = DRAFT_ORDER[p.step]
+      const bans = d.bans[s.side], picks = d.picks[s.side]
+      const gained = s.kind === 'ban' ? bans.length > p.bans[s.side].length && !!bans[bans.length - 1] : picks.length > p.picks[s.side].length
+      if (gained) {
+        const champId = s.kind === 'ban' ? bans[bans.length - 1] : picks[picks.length - 1]
+        setFx({ key: d.step, kind: s.kind, side: s.side, slot: (s.kind === 'ban' ? bans.length : picks.length) - 1, champId })
+        audio.sfx(s.kind === 'ban' ? 'ban' : 'pick')
+      } else {
+        setFx(null)
+        if (s.side === userSide) setToast('시간 초과 — 선택하지 못하고 넘어갑니다')
+      }
+      setSel(null)
+    }
+    prev.current = d
+  }, [d, userSide])
+  useEffect(() => {
+    // restart the screen-shake animation on every ban without remounting the screen
+    if (fx?.kind === 'ban' && shellRef.current) {
+      const el = shellRef.current
+      el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake')
+    }
+    if (!fx) return
+    const t = setTimeout(() => setFx(null), 1100)
+    return () => clearTimeout(t)
+  }, [fx])
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 2000); return () => clearTimeout(t) }, [toast])
+
+  // timer: resets on every step; the user's timeout skips the step
+  useEffect(() => {
+    if (done) return
+    deadline.current = Date.now() + DURATION * 1000
+    lastTick.current = -1
+    setLeft(DURATION)
+    if (myTurn) audio.sfx('turn')
+    const id = setInterval(() => {
+      const rem = Math.max(0, (deadline.current - Date.now()) / 1000)
+      setLeft(rem)
+      const whole = Math.ceil(rem)
+      if (myTurn && whole <= 5 && whole > 0 && whole !== lastTick.current) { lastTick.current = whole; audio.sfx('tick') }
+      if (rem <= 0 && myTurn) { clearInterval(id); setDraft(skipAction(d)) }
+    }, 200)
+    return () => clearInterval(id)
+  }, [d.step, myTurn, done]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // the AI "thinks" for 1-3 seconds (never longer than the timer)
   useEffect(() => {
     if (!step || myTurn) return
-    const id = setTimeout(() => setDraft(aiDraftStep(d, live!.blue, live!.red, patch, rng.current)), 600)
+    const wait = Math.min(1000 + rng.current.next() * 2000, DURATION * 600)
+    const id = setTimeout(() => setDraft(aiDraftStep(d, live!.blue, live!.red, patch, rng.current)), wait)
     return () => clearTimeout(id)
   }, [d.step, myTurn]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const mine = useMemo(() => rosterOf(userTeam!), [userTeam])
+  // after the last step: fill picks that were skipped on a timeout
+  useEffect(() => {
+    if (done && (d.picks.blue.length < 5 || d.picks.red.length < 5)) setDraft(fillMissingPicks(d, patch, rng.current, rosters))
+  }, [done]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const list = useMemo(() => CHAMPIONS
     .filter((c) => (tab === 'ALL' || c.positions.includes(tab)) && (!q || c.name.includes(q) || c.id.toLowerCase().includes(q.toLowerCase())))
     .sort((a, b) => TIER_SCORE[tierOf(patch, b.id)] - TIER_SCORE[tierOf(patch, a.id)] || a.name.localeCompare(b.name, 'ko')), [tab, q, patch])
 
-  const confirm = () => { if (sel && myTurn) { setDraft(applyAction(d, sel)); setSel(null) } }
-  const done = isDone(d)
+  const confirm = () => {
+    if (!sel || !myTurn) return
+    audio.sfx('lock')
+    setDraft(applyAction(d, sel))
+  }
+  const ready = done && d.picks.blue.length === 5 && d.picks.red.length === 5
   const start = () => finishDraft(simulateMatch(setupFromDraft(live!.blue, live!.red, d, patch, live!.gameSeed)))
   const best = sel ? mine.map((p) => ({ p, m: p.pool[sel] ?? 0 })).sort((a, b) => b.m - a.m)[0] : null
-  const seriesScore = [live!.games.filter((g) => g.winner === live!.blue).length, live!.games.filter((g) => g.winner === live!.red).length]
   const comp = (side: Side) => analyzeComp(d.picks[side])
 
+  const banPhase = step?.kind === 'ban'
+  const phase = done ? '밴픽 완료' : d.step < 6 ? '밴 단계 1' : d.step < 12 ? '픽 단계 1' : d.step < 16 ? '밴 단계 2' : '픽 단계 2'
+  const caption = done ? '경기 준비 완료'
+    : myTurn ? (banPhase ? '밴할 챔피언을 선택하세요' : '챔피언을 선택하세요')
+    : `${TEAM_BY_ID[step!.side === 'blue' ? live!.blue : live!.red].short}가 ${banPhase ? '밴' : '픽'}하는 중...`
+  const R = 32, C = 2 * Math.PI * R
+  const frac = Math.max(0, Math.min(1, left / DURATION))
+
   return (
-    <div className="mx-auto max-w-7xl p-4">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-black">밴픽 — {live!.games.length + 1}세트 {live!.locked.length > 0 && <span className="ml-2 text-sm font-normal text-amber-400">피어리스: {live!.locked.length}챔피언 사용 불가</span>}</h1>
-        <div className="text-sm text-zinc-300">
-          {done ? '밴픽 완료' : step ? <>현재: <b style={{ color: step.side === 'blue' ? '#60a5fa' : '#f87171' }}>{step.side === 'blue' ? '블루' : '레드'}</b> {step.kind === 'ban' ? '밴' : '픽'} ({d.step + 1}/{DRAFT_ORDER.length}) {myTurn ? '— 당신의 차례' : '— AI 진행 중...'}</> : null}
-          {live!.games.length > 0 && <span className="ml-3 text-zinc-500">시리즈 {live!.games.filter((g) => g.winner === userTeam).length}:{live!.games.filter((g) => g.winner !== userTeam).length}</span>}
+    <div className="lol" ref={shellRef}>
+      {fx?.kind === 'pick' && <div key={`f${fx.key}`} className="fx-flash" />}
+      {fx?.kind === 'ban' && (<><div key={`b${fx.key}`} className="fx-flash ban" /><div key={`l${fx.key}`} className="fx-slash" /><div key={`v${fx.key}`} className="vignette-red" /></>)}
+      {toast && <div className="toast">{toast}</div>}
+
+      <div className="mx-auto max-w-7xl px-4 py-3">
+        {/* top bar */}
+        <div className="lol-frame mb-3 flex items-center justify-between gap-3 px-4 py-2">
+          <div className="flex items-center gap-3">
+            <TeamBadge id={live!.blue} size={26} />
+            <BanRow side="blue" d={d} fx={fx} active={!!step && step.side === 'blue' && banPhase} />
+          </div>
+          <div className="flex flex-col items-center">
+            <span className="lol-title text-xs">{phase} · {live!.games.length + 1}세트{live!.locked.length > 0 ? ` · 🔒 피어리스 ${live!.locked.length}` : ''}</span>
+            <div className={`timer ${left <= 5 && !done ? 'low' : ''}`}>
+              <svg viewBox="0 0 80 80"><circle cx="40" cy="40" r={R} fill="none" stroke="#1e2328" strokeWidth="5" />
+                <circle cx="40" cy="40" r={R} fill="none" stroke={left <= 5 ? '#ff5c5c' : '#c8aa6e'} strokeWidth="5" strokeDasharray={C} strokeDashoffset={C * (1 - (done ? 0 : frac))} strokeLinecap="round" /></svg>
+              <span className="num">{done ? '✓' : Math.ceil(left)}</span>
+            </div>
+            <span className="text-sm text-[#f0e6d2]">{caption}</span>
+          </div>
+          <div className="flex items-center gap-3">
+            <BanRow side="red" d={d} fx={fx} active={!!step && step.side === 'red' && banPhase} />
+            <TeamBadge id={live!.red} size={26} />
+          </div>
         </div>
-      </div>
-      <div className="flex gap-3">
-        <Column side="blue" teamId={live!.blue} d={d} active={step?.side === 'blue'} />
-        <div className="min-w-0 flex-1 space-y-2">
-          {done ? (
-            <Card title="밴픽 결과">
-              <div className="grid gap-4 md:grid-cols-2 text-sm">
-                {(['blue', 'red'] as Side[]).map((s) => (
-                  <div key={s}>
-                    <p className="font-bold">{TEAM_BY_ID[s === 'blue' ? live!.blue : live!.red].name}</p>
-                    <p>조합 성향: <b className="text-sky-300">{COMP_LABEL[comp(s).type]}</b></p>
-                    <p>AP 비중 {Math.round(comp(s).ap * 100)}% · 초반 {comp(s).phase.early.toFixed(1)} · 중반 {comp(s).phase.mid.toFixed(1)} · 후반 {comp(s).phase.late.toFixed(1)}</p>
-                  </div>
-                ))}
+
+        <div className="flex gap-3">
+          <PickColumn side="blue" teamId={live!.blue} d={d} fx={fx} active={!!step && step.side === 'blue' && !banPhase} preview={userSide === 'blue' && myTurn && !banPhase ? sel : null} roster={rosters.blue} />
+
+          <div className="min-w-0 flex-1">
+            {ready ? (
+              <div className="lol-frame p-5">
+                <h2 className="lol-title mb-3 text-center text-lg">밴픽 결과</h2>
+                <div className="grid gap-4 text-sm md:grid-cols-2">
+                  {(['blue', 'red'] as Side[]).map((s) => (
+                    <div key={s} className="space-y-1">
+                      <p className="font-bold text-[#c8aa6e]">{TEAM_BY_ID[s === 'blue' ? live!.blue : live!.red].name}</p>
+                      <div className="flex gap-1">{d.picks[s].map((id) => <ChampIcon key={id} id={id} size={40} />)}</div>
+                      <p>조합 성향: <b className="text-[#0ac8b9]">{COMP_LABEL[comp(s).type]}</b></p>
+                      <p className="text-xs text-[#a09b8c]">AP 비중 {Math.round(comp(s).ap * 100)}% · 초반 {comp(s).phase.early.toFixed(1)} · 중반 {comp(s).phase.mid.toFixed(1)} · 후반 {comp(s).phase.late.toFixed(1)}</p>
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-5 text-center"><button className="lol-btn" onClick={start}>경기 시작</button></div>
               </div>
-              <Btn className="mt-4" onClick={start}>경기 시작 ▶</Btn>
-            </Card>
-          ) : (
-            <>
-              <div className="flex flex-wrap items-center gap-2">
-                {TABS.map((t) => <button key={t} onClick={() => setTab(t)} className={`rounded px-3 py-1 text-xs ${tab === t ? 'bg-sky-600' : 'bg-zinc-800 hover:bg-zinc-700'}`}>{t === 'ALL' ? '전체' : t}</button>)}
-                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="챔피언 검색" className="ml-auto rounded bg-zinc-800 px-2 py-1 text-sm outline-none" />
-              </div>
-              <div className="grid max-h-[56vh] grid-cols-[repeat(auto-fill,minmax(64px,1fr))] gap-1.5 overflow-y-auto rounded-lg bg-zinc-900/60 p-2">
-                {list.map((c) => {
-                  const off = taken.has(c.id)
-                  const locked = d.locked.includes(c.id)
-                  return (
-                    <button key={c.id} disabled={off || !myTurn} onClick={() => setSel(c.id)} title={c.name}
-                      className={`relative flex flex-col items-center rounded p-1 text-[10px] ${sel === c.id ? 'bg-sky-700' : 'hover:bg-zinc-800'} ${off ? 'opacity-30' : ''}`}>
-                      <ChampIcon id={c.id} size={48} dim={off} />
-                      <span className="absolute right-1 top-1"><TierBadge tier={tierOf(patch, c.id)} /></span>
-                      {locked && <span className="absolute left-1 top-1 text-xs">🔒</span>}
-                      <span className="mt-0.5 w-full truncate text-center">{c.name}</span>
+            ) : (
+              <div className="lol-frame p-3">
+                <div className="mb-2 flex flex-wrap items-center gap-2">
+                  {TABS.map((t) => (
+                    <button key={t} onClick={() => { audio.sfx('select'); setTab(t) }} className={`border px-3 py-1 text-xs ${tab === t ? 'border-[#c8aa6e] bg-[#1e2328] text-[#f0e6d2]' : 'border-[#3c3c41] text-[#a09b8c] hover:border-[#785a28]'}`}>
+                      {t === 'ALL' ? '전체' : ROLE_KO[t]}
                     </button>
-                  )
-                })}
+                  ))}
+                  <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="챔피언 검색" className="ml-auto border border-[#3c3c41] bg-[#010a13] px-3 py-1 text-sm text-[#f0e6d2] outline-none focus:border-[#c8aa6e]" />
+                </div>
+                <div className="grid max-h-[52vh] grid-cols-[repeat(auto-fill,minmax(66px,1fr))] gap-1.5 overflow-y-auto p-1">
+                  {list.map((c) => {
+                    const off = taken.has(c.id)
+                    return (
+                      <button key={c.id} disabled={off || !myTurn} title={c.name} onClick={() => { audio.sfx('select'); setSel(c.id) }} className={`champ-tile ${sel === c.id ? 'sel' : ''}`}>
+                        <ChampIcon id={c.id} size={58} />
+                        <span className="absolute right-1 top-1"><TierBadge tier={tierOf(patch, c.id)} /></span>
+                        {d.locked.includes(c.id) && <span className="lock">🔒</span>}
+                        <span className="block w-full truncate text-center text-[10px] text-[#a09b8c]">{c.name}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+                <div className="mt-3 flex items-center justify-between gap-3 border-t border-[#3c3c41] pt-3">
+                  <div className="flex min-w-0 items-center gap-3">
+                    {sel ? (<>
+                      <ChampIcon id={sel} size={46} />
+                      <div className="text-sm"><b>{CHAMP_BY_ID[sel].name}</b> <TierBadge tier={tierOf(patch, sel)} /> <span className="text-xs text-[#a09b8c]">{CHAMP_BY_ID[sel].positions.map((p) => ROLE_KO[p]).join('/')}</span>
+                        {best && !banPhase && <p className="text-xs text-[#a09b8c]">숙련도 최고: {best.p.ign} ({best.m || '풀 밖'})</p>}</div>
+                    </>) : <span className="text-sm text-[#a09b8c]">{myTurn ? '챔피언을 선택하세요' : '상대가 선택하는 중...'}</span>}
+                  </div>
+                  <button className={`lol-btn ${banPhase ? 'ban' : ''}`} disabled={!sel || !myTurn} onClick={confirm}>{banPhase ? '밴' : '잠금'}</button>
+                </div>
               </div>
-              <div className="flex items-center gap-3 rounded-lg bg-zinc-900 p-3">
-                {sel ? (<>
-                  <ChampIcon id={sel} size={44} />
-                  <div className="flex-1 text-sm"><b>{CHAMP_BY_ID[sel].name}</b> <TierBadge tier={tierOf(patch, sel)} /> <span className="text-zinc-400">{CHAMP_BY_ID[sel].positions.join('/')}</span>
-                    {best && <p className="text-xs text-zinc-400">우리팀 숙련도 최고: {best.p.ign} ({best.m || '풀 밖'})</p>}</div>
-                </>) : <span className="flex-1 text-sm text-zinc-500">{myTurn ? '챔피언을 선택하세요' : 'AI가 선택하는 중...'}</span>}
-                <Btn disabled={!sel || !myTurn} onClick={confirm} kind={step?.kind === 'ban' ? 'danger' : 'primary'}>{step?.kind === 'ban' ? '밴' : '픽'} 확정</Btn>
-              </div>
-            </>
-          )}
+            )}
+          </div>
+
+          <PickColumn side="red" teamId={live!.red} d={d} fx={fx} active={!!step && step.side === 'red' && !banPhase} preview={userSide === 'red' && myTurn && !banPhase ? sel : null} roster={rosters.red} />
         </div>
-        <Column side="red" teamId={live!.red} d={d} active={step?.side === 'red'} />
       </div>
-      <p className="mt-2 text-center text-xs text-zinc-600">{seriesScore[0] + seriesScore[1] > 0 ? `이전 세트 결과: 블루측 팀 ${seriesScore[0]} - ${seriesScore[1]}` : ''}</p>
     </div>
   )
 }

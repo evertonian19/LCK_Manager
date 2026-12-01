@@ -1,0 +1,79 @@
+/* LoL client champion-select look. Palette: hextech gold + deep navy. */
+.lol {
+  --gold: #c8aa6e; --gold-hi: #f0e6d2; --gold-dim: #785a28; --navy: #010a13; --navy-2: #091428; --teal: #0ac8b9;
+  --blue: #0397ab; --red: #be1e37;
+  background:
+    radial-gradient(ellipse at 50% -10%, rgba(10, 200, 185, 0.14), transparent 55%),
+    radial-gradient(ellipse at 50% 120%, rgba(200, 170, 110, 0.10), transparent 50%),
+    linear-gradient(180deg, #050d1a, var(--navy));
+  color: var(--gold-hi);
+  min-height: 100vh;
+  font-family: 'Beaufort for LOL', 'Noto Serif KR', 'Noto Sans KR', Georgia, serif;
+}
+.lol-frame { border: 1px solid var(--gold-dim); background: linear-gradient(180deg, rgba(9, 20, 40, 0.92), rgba(1, 10, 19, 0.96)); box-shadow: inset 0 0 0 1px rgba(200, 170, 110, 0.12), 0 0 24px rgba(0, 0, 0, 0.6); }
+.lol-title { letter-spacing: 0.12em; color: var(--gold); text-transform: uppercase; }
+
+/* ---- top bar ---- */
+.ban-slot { position: relative; width: 38px; height: 38px; border: 1px solid var(--gold-dim); background: #0a0f18; overflow: hidden; }
+.ban-slot img { width: 100%; height: 100%; object-fit: cover; filter: grayscale(1) brightness(0.65); }
+.ban-slot.filled::after { content: ''; position: absolute; left: -10%; top: 50%; width: 120%; height: 2px; background: var(--red); transform: rotate(-45deg); box-shadow: 0 0 6px var(--red); }
+.ban-slot.skipped::after { content: ''; position: absolute; left: -10%; top: 50%; width: 120%; height: 1px; background: #5b5a56; transform: rotate(-45deg); }
+.ban-slot.just { animation: banDrop 0.7s cubic-bezier(0.2, 0.9, 0.3, 1.2); }
+.ban-slot.active { border-color: var(--red); animation: activePulseRed 1.2s ease-in-out infinite; }
+
+.timer { position: relative; width: 74px; height: 74px; display: grid; place-items: center; }
+.timer svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+.timer .num { font-size: 1.7rem; font-weight: 700; color: var(--gold-hi); text-shadow: 0 0 10px rgba(200, 170, 110, 0.6); }
+.timer.low .num { color: #ff5c5c; animation: tickPulse 0.5s ease-in-out infinite; }
+
+/* ---- pick cards ---- */
+.pick-card { position: relative; height: 104px; border: 1px solid var(--gold-dim); background: #0a0f18 center top / cover no-repeat; overflow: hidden; }
+.pick-card::before { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(1, 10, 19, 0.88), rgba(1, 10, 19, 0.15) 70%); z-index: 1; }
+.pick-card.right::before { background: linear-gradient(270deg, rgba(1, 10, 19, 0.88), rgba(1, 10, 19, 0.15) 70%); }
+.pick-card .meta { position: relative; z-index: 2; display: flex; flex-direction: column; justify-content: flex-end; height: 100%; padding: 8px 10px; }
+.pick-card.right .meta { align-items: flex-end; text-align: right; }
+.pick-card.empty { background-image: none; }
+.pick-card.preview { filter: saturate(0.5) brightness(0.8); }
+.pick-card.active { border-color: var(--gold); animation: activePulse 1.3s ease-in-out infinite; }
+.pick-card.blue { border-left: 3px solid var(--blue); }
+.pick-card.red { border-right: 3px solid var(--red); }
+.pick-card.right { }
+.pick-card.just { animation: cardReveal 0.75s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.pick-card.just::after { content: ''; position: absolute; inset: -20%; z-index: 3; background: linear-gradient(115deg, transparent 38%, rgba(255, 255, 255, 0.75) 50%, transparent 62%); transform: translateX(-120%); animation: shine 0.95s ease-out 0.1s forwards; pointer-events: none; }
+.ring { position: absolute; left: 50%; top: 50%; width: 20px; height: 20px; margin: -10px; border-radius: 999px; border: 2px solid var(--gold-hi); z-index: 4; pointer-events: none; animation: ringOut 0.9s ease-out forwards; box-shadow: 0 0 18px var(--gold); }
+.ring.ban { border-color: var(--red); box-shadow: 0 0 18px var(--red); }
+
+/* ---- champion grid ---- */
+.champ-tile { position: relative; border: 1px solid #2a2418; background: #070d17; padding: 2px; transition: transform 0.12s, border-color 0.12s, box-shadow 0.12s; }
+.champ-tile:hover:not(:disabled) { border-color: var(--gold); transform: translateY(-2px); box-shadow: 0 0 10px rgba(200, 170, 110, 0.45); }
+.champ-tile.sel { border-color: var(--gold-hi); box-shadow: 0 0 14px rgba(240, 230, 210, 0.7); }
+.champ-tile:disabled img { filter: grayscale(1) brightness(0.5); }
+.champ-tile .lock { position: absolute; left: 3px; top: 3px; font-size: 11px; text-shadow: 0 0 4px #000; }
+
+.lol-btn { position: relative; padding: 10px 46px; border: 2px solid var(--gold); background: linear-gradient(180deg, #1e2328, #0a0e13); color: var(--gold-hi); font-weight: 700; letter-spacing: 0.2em; transition: filter 0.15s, box-shadow 0.15s; }
+.lol-btn:hover:not(:disabled) { filter: brightness(1.25); box-shadow: 0 0 16px rgba(200, 170, 110, 0.6); }
+.lol-btn:disabled { border-color: #3c3c41; color: #5b5a56; cursor: not-allowed; }
+.lol-btn.ban { border-color: #c1444a; color: #ffd9d9; }
+.lol-btn.ban:hover:not(:disabled) { box-shadow: 0 0 16px rgba(190, 30, 55, 0.7); }
+
+/* ---- full-screen effects ---- */
+.fx-flash { position: fixed; inset: 0; z-index: 60; pointer-events: none; mix-blend-mode: screen; background: radial-gradient(circle at 50% 45%, rgba(255, 245, 210, 0.95), rgba(200, 170, 110, 0.45) 35%, transparent 70%); animation: lockFlash 0.7s ease-out forwards; }
+.fx-flash.ban { background: radial-gradient(circle at 50% 45%, rgba(255, 120, 120, 0.8), rgba(190, 30, 55, 0.4) 35%, transparent 70%); animation-duration: 0.55s; }
+.fx-slash { position: fixed; z-index: 61; left: 0; top: 40%; width: 100%; height: 5px; pointer-events: none; background: linear-gradient(90deg, transparent, #ff4655 25%, #fff 50%, #ff4655 75%, transparent); box-shadow: 0 0 22px #ff4655; transform: rotate(-8deg) scaleX(0); animation: slash 0.5s ease-out forwards; }
+.shake { animation: shake 0.38s cubic-bezier(0.36, 0.07, 0.19, 0.97); }
+.vignette-red { position: fixed; inset: 0; z-index: 59; pointer-events: none; box-shadow: inset 0 0 160px 40px rgba(190, 30, 55, 0.65); animation: vignette 0.6s ease-out forwards; }
+.toast { position: fixed; left: 50%; top: 96px; z-index: 70; transform: translateX(-50%); padding: 8px 20px; border: 1px solid var(--gold-dim); background: rgba(1, 10, 19, 0.92); color: var(--gold-hi); animation: toast 2s ease-out forwards; }
+
+@keyframes lockFlash { 0% { opacity: 0 } 12% { opacity: 1 } 100% { opacity: 0 } }
+@keyframes slash { 0% { transform: rotate(-8deg) scaleX(0); opacity: 1 } 60% { transform: rotate(-8deg) scaleX(1); opacity: 1 } 100% { transform: rotate(-8deg) scaleX(1); opacity: 0 } }
+@keyframes vignette { 0% { opacity: 0 } 20% { opacity: 1 } 100% { opacity: 0 } }
+@keyframes ringOut { 0% { width: 20px; height: 20px; margin: -10px; opacity: 1 } 100% { width: 320px; height: 320px; margin: -160px; opacity: 0 } }
+@keyframes cardReveal { 0% { filter: blur(10px) brightness(3); transform: scale(1.18) translateY(-6px) } 55% { filter: blur(0) brightness(1.7) } 100% { filter: blur(0) brightness(1); transform: scale(1) } }
+@keyframes shine { to { transform: translateX(120%) } }
+@keyframes banDrop { 0% { transform: scale(2.2); filter: brightness(2.5) } 60% { transform: scale(0.92) } 100% { transform: scale(1); filter: none } }
+@keyframes activePulse { 0%, 100% { box-shadow: 0 0 6px rgba(200, 170, 110, 0.5) } 50% { box-shadow: 0 0 20px rgba(240, 230, 210, 0.95) } }
+@keyframes activePulseRed { 0%, 100% { box-shadow: 0 0 4px rgba(190, 30, 55, 0.5) } 50% { box-shadow: 0 0 14px rgba(255, 90, 90, 0.95) } }
+@keyframes tickPulse { 0%, 100% { transform: scale(1) } 50% { transform: scale(1.18) } }
+@keyframes shake { 10%, 90% { transform: translate3d(-2px, 1px, 0) } 20%, 80% { transform: translate3d(5px, -2px, 0) } 30%, 50%, 70% { transform: translate3d(-8px, 3px, 0) } 40%, 60% { transform: translate3d(8px, -3px, 0) } }
+@keyframes toast { 0% { opacity: 0; transform: translate(-50%, -8px) } 12% { opacity: 1; transform: translate(-50%, 0) } 80% { opacity: 1 } 100% { opacity: 0 } }
+@media (prefers-reduced-motion: reduce) { .fx-flash, .fx-slash, .vignette-red, .shake, .ring { animation-duration: 0.01s } }
