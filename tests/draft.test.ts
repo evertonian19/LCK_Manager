@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { PLAYERS, PATCHES } from '../src/data'
-import { aiChoose } from '../src/ai/draftAI'
+import { aiChoose, openPlayers } from '../src/ai/draftAI'
+import { CHAMP_BY_ID } from '../src/data'
 import { DRAFT_ORDER, applyAction, assignRoles, canSelect, isDone, lockAfterGame, newDraft } from '../src/engine/draft'
 import { Rng } from '../src/engine/rng'
 import type { Side } from '../src/types'
@@ -71,5 +72,45 @@ describe('draft timeout', () => {
     expect(f.autoFilled.red).toHaveLength(0)
     const all = [...f.picks.blue, ...f.picks.red]
     expect(new Set(all).size).toBe(all.length)
+  })
+
+  it('ban AI only bans champions the opponent can still play in an open role', () => {
+    const pairs: [string, string][] = [['T1', 'GEN'], ['HLE', 'DK'], ['KT', 'NS']]
+    let lateBans = 0
+    for (const [a, b] of pairs) for (let seed = 1; seed <= 40; seed++) {
+      let d = newDraft([])
+      const rng = new Rng(seed * 7)
+      while (!isDone(d)) {
+        const step = DRAFT_ORDER[d.step]
+        const mine = roster(step.side === 'blue' ? a : b), theirs = roster(step.side === 'blue' ? b : a)
+        const enemy: Side = step.side === 'blue' ? 'red' : 'blue'
+        const id = aiChoose({ d, side: step.side, patch: PATCHES[0], rng, mine, theirs })
+        if (step.kind === 'ban' && d.step >= 12) {
+          const open = openPlayers(d.picks[enemy], theirs)
+          expect(open.length).toBeLessThan(5)
+          expect(open.some((p) => CHAMP_BY_ID[id].positions.includes(p.role)), `${id} step ${d.step}`).toBe(true)
+          lateBans++
+        }
+        d = applyAction(d, id)
+      }
+    }
+    expect(lateBans).toBe(3 * 40 * 4)
+  }, 60000)
+  it('does not ban support-only champions once the enemy support is locked', () => {
+    const supOnly = ['Soraka', 'Sona', 'Yuumi', 'Janna', 'Nami', 'Lulu', 'Karma', 'Rakan', 'Nautilus', 'Alistar', 'Braum', 'Rell', 'Leona', 'Thresh', 'Milio', 'Renata', 'Taric', 'Seraphine']
+      .filter((id) => CHAMP_BY_ID[id] && CHAMP_BY_ID[id].positions.length === 1 && CHAMP_BY_ID[id].positions[0] === 'SUP')
+    expect(supOnly.length).toBeGreaterThan(5)
+    let bans = 0, supBans = 0
+    for (let seed = 1; seed <= 60; seed++) {
+      const theirs = roster('GEN'), mine = roster('T1')
+      const sup = supOnly.find((id) => id === 'Rakan')!
+      // enemy (red) has locked its support plus three more; blue is about to ban
+      let d = newDraft([])
+      d = { ...d, step: 12, picks: { blue: ['Ornn', 'Vi', 'Azir', 'Jinx', 'Ashe'].slice(0, 3), red: [sup, 'Aatrox', 'Viego', 'Ahri'] } }
+      const id = aiChoose({ d, side: 'blue', patch: PATCHES[0], rng: new Rng(seed), mine, theirs })
+      bans++
+      if (supOnly.includes(id)) supBans++
+    }
+    expect(supBans / bans).toBe(0)
   })
 })

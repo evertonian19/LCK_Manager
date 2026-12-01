@@ -15,7 +15,7 @@ const fit = (champId: string, p: Player) => {
 }
 
 /** Roles that existing picks have not yet claimed (greedy best-fit assignment). */
-function openPlayers(picks: string[], roster: Roster): Roster {
+export function openPlayers(picks: string[], roster: Roster): Roster {
   const left = [...roster]
   for (const id of picks) {
     let bi = 0, bs = -1
@@ -32,21 +32,51 @@ export interface AiCtx {
   mine: Roster; theirs: Roster
 }
 
+const canPlay = (champId: string, p: Player) => CHAMP_BY_ID[champId].positions.includes(p.role)
+
+/**
+ * Role- and comp-aware ban. Only champions the opponent can still use matter: once they have locked a role
+ * (e.g. their support), champions that only fit that role are worthless to ban. Late bans focus on the open
+ * roles and on champions that would complete a comp that counters ours.
+ */
+export function banChoice({ d, side, patch, rng, mine, theirs }: Omit<AiCtx, 'kind'>): string {
+  const enemy: Side = side === 'blue' ? 'red' : 'blue'
+  const taken = unavailable(d)
+  const theirPicks = d.picks[enemy], myPicks = d.picks[side]
+  const theirOpen = openPlayers(theirPicks, theirs)
+  const myOpen = openPlayers(myPicks, mine)
+  const late = theirPicks.length >= 2
+  const theirComp = theirPicks.length ? analyzeComp(theirPicks) : null
+  const myComp = myPicks.length >= 2 ? analyzeComp(myPicks) : null
+  let pool = CHAMPIONS.filter((c) => !taken.has(c.id))
+  const relevant = pool.filter((c) => theirOpen.some((p) => canPlay(c.id, p)))
+  if (relevant.length) pool = relevant // never spend a ban on a champion only their filled roles could play
+
+  const scored = pool.map((c) => {
+    // how well the enemy's open players can use it (only roles it can actually be played in)
+    const usable = theirOpen.filter((p) => canPlay(c.id, p))
+    const enemyUse = Math.max(0, ...usable.map((p) => fit(c.id, p)))
+    // in the late phase the thinner a role's pool is, the more a ban there hurts
+    const scarcity = late && usable.length ? 1 + 0.3 * (1 - Math.min(1, theirOpen.length / 3)) : 1
+    const own = Math.max(0, ...myOpen.filter((p) => canPlay(c.id, p)).map((p) => fit(c.id, p)))
+    let s = TIER_SCORE[tierOf(patch, c.id)] * (late ? 0.4 : 0.6) + enemyUse * 3.2 * scarcity - own * 0.8
+    if (late && theirComp) {
+      const withC = analyzeComp([...theirPicks, c.id])
+      s += (withC.dmgBalance - theirComp.dmgBalance) * 1.2 // completes their damage mix
+      if (myComp) s += typeMatchup(withC.type, myComp.type) * 4 // makes their comp counter ours
+    }
+    return { id: c.id, s: s + rng.range(0, 0.6) }
+  })
+  return scored.sort((a, b) => b.s - a.s)[0].id
+}
+
 export function aiChoose({ d, side, patch, rng, mine, theirs, kind }: AiCtx): string {
   const step = { kind: kind ?? currentStep(d)!.kind }
   const taken = unavailable(d)
   const enemy: Side = side === 'blue' ? 'red' : 'blue'
   const pool = CHAMPIONS.filter((c) => !taken.has(c.id))
 
-  if (step.kind === 'ban') {
-    // Ban what the opponent plays best: tier x their best mastery, plus a small chance of a meta ban.
-    const scored = pool.map((c) => {
-      const bestFit = Math.max(...theirs.map((p) => fit(c.id, p)))
-      const mine_ = Math.max(...mine.map((p) => fit(c.id, p)))
-      return { id: c.id, s: TIER_SCORE[tierOf(patch, c.id)] * 0.6 + bestFit * 3.2 - mine_ * 0.8 + rng.range(0, 0.6) }
-    })
-    return scored.sort((a, b) => b.s - a.s)[0].id
-  }
+  if (step.kind === 'ban') return banChoice({ d, side, patch, rng, mine, theirs })
 
   const open = openPlayers(d.picks[side], mine)
   const myPicks = d.picks[side]
