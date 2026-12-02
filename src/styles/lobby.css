@@ -120,3 +120,9 @@
 @media (max-width: 560px) { .lol-crumb { font-size: 16px; } .lol-continue .t { font-size: 13px; } }
 .lol-content .grid > * { min-width: 0; }
 .lol-card { min-width: 0; }
+
+/* ---- League-style type: Cinzel/bold sans titles, plain sans body ---- */
+.lol-side-brand b, .lol-crumb, .lol-hero .vs, .lol-hero .side b, .lol-card h2, .lol-team-card b, .lol-continue .t, .lol-btn, .lol-tab { font-family: var(--font-title); }
+.lol-hero .vs { font-weight: 800; }
+.lol-crumb { font-weight: 800; }
+.lol-btn { font-weight: 800; }

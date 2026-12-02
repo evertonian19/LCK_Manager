@@ -8,10 +8,10 @@
     linear-gradient(180deg, #050d1a, var(--navy));
   color: var(--gold-hi);
   min-height: 100vh;
-  font-family: 'Beaufort for LOL', 'Noto Serif KR', 'Noto Sans KR', Georgia, serif;
+  font-family: var(--font-body);
 }
 .lol-frame { border: 1px solid var(--gold-dim); background: linear-gradient(180deg, rgba(9, 20, 40, 0.92), rgba(1, 10, 19, 0.96)); box-shadow: inset 0 0 0 1px rgba(200, 170, 110, 0.12), 0 0 24px rgba(0, 0, 0, 0.6); }
-.lol-title { letter-spacing: 0.12em; color: var(--gold); text-transform: uppercase; }
+.lol-title { font-family: var(--font-title); font-weight: 800; letter-spacing: 0.1em; color: var(--gold); text-transform: uppercase; }
 
 /* ---- top bar ---- */
 .ban-slot { position: relative; width: 38px; height: 38px; border: 1px solid var(--gold-dim); background: #0a0f18; overflow: hidden; }
