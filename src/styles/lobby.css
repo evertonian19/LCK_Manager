@@ -56,3 +56,67 @@
 .lol-row:last-child { border-bottom: 0; }
 .lol-row:hover { background: rgba(200, 170, 110, 0.07); }
 .lol-trophy { font-size: 54px; filter: drop-shadow(0 0 14px rgba(200, 170, 110, 0.8)); animation: heroFloat 3s ease-in-out infinite; }
+
+/* ---------- FM-style shell: sidebar + top bar ---------- */
+.lol-shell { display: grid; grid-template-columns: 224px minmax(0, 1fr); }
+.lol-side { position: sticky; top: 0; align-self: start; height: 100vh; display: flex; flex-direction: column; background: linear-gradient(180deg, #060e1b, #010a13); border-right: 1px solid var(--gold-dim); box-shadow: 6px 0 24px rgba(0, 0, 0, 0.5); z-index: 45; }
+.lol-side-brand { padding: 18px 18px 14px; border-bottom: 1px solid rgba(120, 90, 40, 0.5); line-height: 1.1; }
+.lol-side-brand span { display: block; font-size: 11px; letter-spacing: 0.4em; color: var(--gold-dim); }
+.lol-side-brand b { font-size: 19px; letter-spacing: 0.14em; color: var(--gold-hi); }
+.lol-side nav { flex: 1; overflow-y: auto; padding: 10px 0; }
+.lol-side-group { padding: 4px 0 8px; }
+.lol-side-group p { margin: 8px 18px 4px; font-size: 10px; letter-spacing: 0.3em; color: #5b5a56; text-transform: uppercase; }
+.lol-side-item { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 18px; border: 0; border-left: 3px solid transparent; background: none; color: #a09b8c; font-size: 14px; font-weight: 600; letter-spacing: 0.04em; text-align: left; cursor: pointer; transition: background 0.12s, color 0.12s; }
+.lol-side-item .ico { width: 20px; text-align: center; font-size: 15px; }
+.lol-side-item:hover { background: rgba(200, 170, 110, 0.08); color: var(--gold-hi); }
+.lol-side-item.on { color: var(--gold-hi); border-left-color: var(--gold); background: linear-gradient(90deg, rgba(200, 170, 110, 0.18), transparent); }
+.lol-side-item.small { font-size: 12px; padding: 7px 18px; }
+.lol-side-item .badge { margin-left: auto; min-width: 20px; padding: 0 6px; border-radius: 10px; background: #c1444a; color: #fff; font-size: 11px; font-weight: 800; text-align: center; }
+.lol-side-foot { padding: 10px 0 12px; border-top: 1px solid rgba(120, 90, 40, 0.5); }
+.lol-team-card { display: flex; align-items: center; gap: 10px; padding: 6px 18px 10px; }
+.lol-team-card b { display: block; font-size: 14px; color: var(--gold-hi); }
+.lol-team-card small { font-size: 11px; color: #a09b8c; }
+.lol-side-audio { padding: 8px 18px 0; }
+
+.lol-main { min-width: 0; display: flex; flex-direction: column; }
+.lol-top { position: sticky; top: 0; z-index: 40; display: flex; align-items: center; gap: 12px; padding: 10px 20px; background: linear-gradient(180deg, rgba(1, 10, 19, 0.97), rgba(9, 20, 40, 0.92)); border-bottom: 1px solid var(--gold-dim); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.55); }
+.lol-hist { display: flex; gap: 4px; }
+.lol-hist button { width: 30px; height: 30px; border: 1px solid var(--gold-dim); background: #0a0e13; color: var(--gold-hi); font-size: 11px; cursor: pointer; }
+.lol-hist button:disabled { opacity: 0.3; cursor: default; }
+.lol-hist button:hover:not(:disabled) { border-color: var(--gold); }
+.lol-crumb { margin: 0 auto 0 4px; font-size: 20px; font-weight: 900; letter-spacing: 0.08em; color: var(--gold-hi); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lol-crumb i { font-style: normal; color: var(--gold-dim); }
+.lol-chip.alt { margin-left: 0; }
+.lol-top .lol-chip { margin-left: 0; white-space: nowrap; }
+.lol-continue { position: relative; display: flex; align-items: center; gap: 12px; min-width: 240px; padding: 8px 16px 8px 20px; border: 2px solid var(--gold); background: linear-gradient(180deg, #3a2f18, #130e05); color: var(--gold-hi); cursor: pointer; text-align: left; clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px); transition: filter 0.15s; }
+.lol-continue:hover { filter: brightness(1.25); }
+.lol-continue .t { font-size: 15px; font-weight: 800; letter-spacing: 0.06em; }
+.lol-continue .s { position: absolute; left: 20px; bottom: 2px; font-size: 10px; color: #a09b8c; }
+.lol-continue { padding-bottom: 16px; }
+.lol-continue .arrow { margin-left: auto; color: var(--gold); }
+.lol-content { padding: 0; min-width: 0; }
+
+/* tables */
+.lol-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.lol-table th { padding: 8px 10px; font-size: 11px; font-weight: 700; letter-spacing: 0.12em; color: var(--gold); border-bottom: 1px solid var(--gold-dim); white-space: nowrap; user-select: none; }
+.lol-table th.sortable { cursor: pointer; }
+.lol-table th.sortable:hover { color: var(--gold-hi); }
+.lol-table td { padding: 8px 10px; border-bottom: 1px solid rgba(120, 90, 40, 0.25); }
+.lol-table tr.clickable { cursor: pointer; }
+.lol-table tbody tr:hover { background: rgba(200, 170, 110, 0.07); }
+.lol-table tr.sel { background: rgba(10, 200, 185, 0.12); box-shadow: inset 3px 0 0 var(--teal); }
+
+@media (max-width: 900px) {
+  .lol-shell { grid-template-columns: 60px minmax(0, 1fr); }
+  .lol-side .lbl, .lol-side-group p, .lol-side-brand b, .lol-side-brand span { display: none; }
+  .lol-side-item { padding: 12px 0; justify-content: center; }
+  .lol-side-item .badge { position: absolute; right: 6px; top: 4px; margin: 0; min-width: 16px; font-size: 10px; padding: 0 4px; }
+  .lol-team-card { justify-content: center; padding: 6px 0 10px; }
+  .lol-side-audio { display: none; }
+  .lol-top .lol-chip { display: none; }
+  .lol-continue { min-width: 0; padding-right: 12px; }
+  .lol-continue .arrow { display: none; }
+}
+@media (max-width: 560px) { .lol-crumb { font-size: 16px; } .lol-continue .t { font-size: 13px; } }
+.lol-content .grid > * { min-width: 0; }
+.lol-card { min-width: 0; }

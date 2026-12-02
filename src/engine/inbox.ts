@@ -1,0 +1,79 @@
+import { CHAMP_BY_ID, TEAM_BY_ID, TEAMS } from '../data'
+import type { Season, Screen } from '../store/gameStore'
+import { playableNow, seriesScore, standings } from './league'
+
+export type MsgCat = 'result' | 'next' | 'patch' | 'league'
+export interface Message { id: string; time: number; cat: MsgCat; title: string; body: string[]; link?: { label: string; screen: Screen } }
+export const CAT_LABEL: Record<MsgCat, string> = { result: '경기 결과', next: '다음 상대', patch: '패치', league: '리그' }
+
+const NOW = 100000
+const fmt = (s: number) => `${Math.floor(s / 60)}분`
+
+/** The inbox is derived from the season state, so it can never disagree with it. Newest first. */
+export function buildInbox(season: Season, userTeam: string): Message[] {
+  const team = TEAM_BY_ID[userTeam]
+  const out: Message[] = [{
+    id: 'welcome', time: 0, cat: 'league', title: `${team.name} 감독 부임을 환영합니다`,
+    body: [`${season.regular.length ? '정규시즌 18라운드(더블 라운드로빈)' : ''} 후 상위 6팀이 플레이오프에 진출합니다.`, '밴픽은 피어리스 방식입니다. 오른쪽 위 "계속" 버튼으로 시즌을 진행하세요.'],
+    link: { label: '선수단 보기', screen: 'squad' },
+  }]
+
+  const mineSeries = [...season.regular, ...season.playoffs].filter((s) => s.a === userTeam || s.b === userTeam)
+  mineSeries.forEach((s, i) => {
+    const time = (s.stage === 'regular' ? s.round * 10 : 1000 + i) + 1
+    if (s.winner) {
+      const [a, b] = seriesScore(s)
+      const mine = s.a === userTeam ? a : b, theirs = s.a === userTeam ? b : a
+      const opp = s.a === userTeam ? s.b! : s.a!
+      const won = s.winner === userTeam
+      out.push({
+        id: `result:${s.id}`, time, cat: 'result', title: `${s.label} ${TEAM_BY_ID[opp].short}전 ${mine}:${theirs} ${won ? '승리' : '패배'}`,
+        body: [`${team.short} ${mine} : ${theirs} ${TEAM_BY_ID[opp].short}`, ...s.games.map((g, n) => `${n + 1}세트 ${TEAM_BY_ID[g.winner].short} 승 · ${fmt(g.duration)} · 킬 ${g.kills[0]}:${g.kills[1]}`)],
+        link: { label: '순위 보기', screen: 'competition' },
+      })
+    }
+  })
+
+  const pending = season.stage === 'regular'
+    ? season.regular.find((s) => s.round === season.round && (s.a === userTeam || s.b === userTeam) && !s.winner)
+    : playableNow(season.playoffs).find((s) => s.a === userTeam || s.b === userTeam)
+  if (pending && season.stage !== 'done') {
+    const opp = pending.a === userTeam ? pending.b! : pending.a!
+    out.push({
+      id: `next:${pending.id}`, time: NOW, cat: 'next', title: `다음 경기: ${TEAM_BY_ID[opp].name}`,
+      body: [`${pending.label} · Bo${pending.bestOf} 피어리스`, '상대 분석 화면에서 선수와 주력 챔피언을 확인하세요.'],
+      link: { label: '상대 분석', screen: 'opposition' },
+    })
+  }
+
+  season.patches.slice(1).forEach((p, k) => {
+    const ch = (p.changes ?? []).filter((c) => CHAMP_BY_ID[c.champId])
+    const nerf = ch.filter((c) => 'DCBAS'.indexOf(c.to) < 'DCBAS'.indexOf(c.from)).slice(0, 6).map((c) => `${CHAMP_BY_ID[c.champId].name} ${c.from}→${c.to}`)
+    const buff = ch.filter((c) => 'DCBAS'.indexOf(c.to) > 'DCBAS'.indexOf(c.from)).slice(0, 6).map((c) => `${CHAMP_BY_ID[c.champId].name} ${c.from}→${c.to}`)
+    out.push({
+      id: `patch:${p.id}`, time: (1 + 3 * (k + 1)) * 10 - 5, cat: 'patch', title: `패치 ${p.id} 적용`,
+      body: [p.note, buff.length ? `상향: ${buff.join(', ')}` : '', nerf.length ? `하향: ${nerf.join(', ')}` : ''].filter(Boolean),
+      link: { label: '메타/티어', screen: 'meta' },
+    })
+  })
+
+  if (season.stage !== 'regular') {
+    const top6 = standings(season.regular, TEAMS.map((t) => t.id)).slice(0, 6).map((r) => r.teamId)
+    const q = top6.includes(userTeam)
+    out.push({
+      id: 'playoffs', time: 999, cat: 'league', title: q ? '플레이오프 진출 확정' : '플레이오프 진출 실패',
+      body: [q ? `정규시즌 ${top6.indexOf(userTeam) + 1}위로 플레이오프에 진출했습니다.` : '정규시즌 6위 안에 들지 못했습니다. 남은 경기는 자동으로 진행됩니다.'],
+      link: { label: '대회', screen: 'competition' },
+    })
+  }
+  if (season.champion) {
+    out.push({
+      id: 'champion', time: NOW - 1, cat: 'league', title: `${TEAM_BY_ID[season.champion].name} 우승`,
+      body: [season.champion === userTeam ? '우승을 축하합니다!' : `${TEAM_BY_ID[season.champion].name}이(가) 시즌 우승을 차지했습니다.`],
+      link: { label: '대회', screen: 'competition' },
+    })
+  }
+  return out.sort((a, b) => b.time - a.time)
+}
+
+export const unreadCount = (msgs: Message[], read: string[]) => msgs.filter((m) => !read.includes(m.id)).length

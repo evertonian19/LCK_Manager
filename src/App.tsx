@@ -3,14 +3,18 @@ import { Dashboard } from './screens/Dashboard'
 import { MatchScreen } from './screens/Match'
 import { MetaReport } from './screens/MetaReport'
 import { PostMatch } from './screens/PostMatch'
-import { Roster } from './screens/Roster'
+import { Fixtures } from './screens/Fixtures'
+import { Inbox } from './screens/Inbox'
+import { Opposition } from './screens/Opposition'
+import { Scouting } from './screens/Scouting'
+import { Squad } from './screens/Squad'
 import { StandingsScreen } from './screens/Standings'
 import { TeamSelect } from './screens/TeamSelect'
 import { useGame } from './store/gameStore'
 import { useEffect } from 'react'
 import { audio } from './audio/audio'
 import { AudioToggle } from './components/AudioToggle'
-import { AppShell } from './components/AppShell'
+import { SHELL_SCREENS } from './store/gameStore'
 
 export default function App() {
   const { screen, season, live, result } = useGame()
@@ -26,19 +30,24 @@ export default function App() {
     if (screen === 'title' || screen === 'draft') audio.playBgm()
     else audio.stopBgm()
   }, [screen])
-  return <><Screens screen={screen} season={season} live={live} result={result} /><AudioToggle /></>
+  // the shell has its own audio control in the sidebar
+  return <><Screens screen={screen} season={season} live={live} result={result} />{!SHELL_SCREENS.includes(screen) && <AudioToggle />}</>
 }
 
 function Screens({ screen, season, live, result }: { screen: string; season: unknown; live: unknown; result: unknown }) {
   if (screen !== 'title' && !season) return <TeamSelect />
   if (screen === 'draft' && live) return <DraftScreen />
   if (screen === 'match' && result) return <MatchScreen />
-  if (screen === 'post' && result) return <AppShell><PostMatch /></AppShell>
+  if (screen === 'post' && result) return <PostMatch />
   switch (screen) {
-    case 'dashboard': return <AppShell><Dashboard /></AppShell>
-    case 'standings': case 'schedule': return <AppShell><StandingsScreen /></AppShell>
-    case 'roster': return <AppShell><Roster /></AppShell>
-    case 'meta': return <AppShell><MetaReport /></AppShell>
+    case 'dashboard': return <Dashboard />
+    case 'inbox': return <Inbox />
+    case 'squad': case 'roster': return <Squad />
+    case 'opposition': return <Opposition />
+    case 'fixtures': case 'schedule': return <Fixtures />
+    case 'competition': case 'standings': return <StandingsScreen />
+    case 'meta': return <MetaReport />
+    case 'scouting': return <Scouting />
     default: return <TeamSelect />
   }
 }

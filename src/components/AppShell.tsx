@@ -1,36 +1,88 @@
-import type { ReactNode } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { audio } from '../audio/audio'
-import { TEAM_BY_ID } from '../data'
-import { TeamBadge } from './Portraits'
+import { TEAMS, TEAM_BY_ID } from '../data'
+import { buildInbox, unreadCount } from '../engine/inbox'
+import { standings } from '../engine/league'
+import { nextAction } from '../engine/nextAction'
 import { currentPatch, useGame, type Screen } from '../store/gameStore'
+import { AudioToggle } from './AudioToggle'
+import { TeamBadge } from './Portraits'
 import '../styles/draft.css'
 import '../styles/lobby.css'
 
-const TABS: { id: Screen; label: string }[] = [
-  { id: 'dashboard', label: '홈' }, { id: 'standings', label: '순위·일정' }, { id: 'roster', label: '로스터' }, { id: 'meta', label: '메타' },
+interface Item { id: Screen; label: string; icon: string }
+const GROUPS: { title?: string; items: Item[] }[] = [
+  { items: [{ id: 'dashboard', label: '홈', icon: '🏠' }, { id: 'inbox', label: '받은편지함', icon: '✉' }] },
+  { title: '팀', items: [{ id: 'squad', label: '선수단', icon: '👥' }, { id: 'opposition', label: '상대 분석', icon: '🎯' }, { id: 'fixtures', label: '일정', icon: '📅' }] },
+  { title: '리그', items: [{ id: 'competition', label: '대회', icon: '🏆' }, { id: 'meta', label: '메타/패치', icon: '📊' }, { id: 'scouting', label: '스카우팅', icon: '🔭' }] },
 ]
+const TITLE: Partial<Record<Screen, string>> = Object.fromEntries(GROUPS.flatMap((g) => g.items.map((i) => [i.id, i.label])))
 
-/** Client-style frame for every management screen: themed background, top bar with crest, tabs and patch chip. */
-export function AppShell({ children }: { children: ReactNode }) {
-  const { screen, season, userTeam, go } = useGame()
+/** The state of the big "continue" button, shared by the top bar and the home screen. */
+export function useContinue() {
+  const { season, userTeam, startNext, simulateRest, resetAll } = useGame()
+  if (!season || !userTeam) return null
+  const act = nextAction(season, userTeam)
+  const run = () => { audio.sfx('lock'); if (act.kind === 'match') startNext(); else if (act.kind === 'sim') simulateRest(); else resetAll() }
+  return { act, run }
+}
+
+/** Football-Manager-style frame: left sidebar, top bar with history + breadcrumb, and the always-visible continue button. */
+export function AppShell({ children, crumb }: { children: ReactNode; crumb?: string }) {
+  const { screen, season, userTeam, inboxRead, go, back, forward, history, fwd } = useGame()
+  const cont = useContinue()
   const team = userTeam ? TEAM_BY_ID[userTeam] : null
-  const stage = !season ? '' : season.stage === 'regular' ? `정규시즌 ${Math.min(season.round, 18)}/18` : season.stage === 'playoffs' ? '플레이오프' : '시즌 종료'
+  const unread = useMemo(() => (season && userTeam ? unreadCount(buildInbox(season, userTeam), inboxRead) : 0), [season, userTeam, inboxRead])
+  const rows = useMemo(() => (season ? standings(season.regular, TEAMS.map((t) => t.id)) : []), [season])
+  if (!season || !userTeam || !team || !cont) return <>{children}</>
+  const rank = rows.findIndex((r) => r.teamId === userTeam) + 1
+  const rec = rows.find((r) => r.teamId === userTeam)
+  const { act, run } = cont
+  const stage = season.stage === 'regular' ? `정규시즌 ${Math.min(season.round, 18)}/18` : season.stage === 'playoffs' ? '플레이오프' : '시즌 종료'
+  const active = screen
+
   return (
-    <div className="lol lol-app-bg">
-      <nav className="lol-nav">
-        {team && (
-          <div className="crest">
+    <div className="lol lol-app-bg lol-shell">
+      <aside className="lol-side">
+        <div className="lol-side-brand"><span>LCK</span><b>MANAGER</b></div>
+        <nav>
+          {GROUPS.map((g, gi) => (
+            <div key={gi} className="lol-side-group">
+              {g.title && <p>{g.title}</p>}
+              {g.items.map((i) => (
+                <button key={i.id} className={`lol-side-item ${active === i.id ? 'on' : ''}`} onClick={() => { audio.sfx('select'); go(i.id) }} title={i.label}>
+                  <span className="ico">{i.icon}</span><span className="lbl">{i.label}</span>
+                  {i.id === 'inbox' && unread > 0 && <span className="badge">{unread}</span>}
+                </button>
+              ))}
+            </div>
+          ))}
+        </nav>
+        <div className="lol-side-foot">
+          <div className="lol-team-card">
             <TeamBadge id={team.id} size={34} />
-            <div><b>{team.name}</b><small>{stage}</small></div>
+            <div className="lbl"><b>{team.name}</b><small>{rank}위 · {rec ? `${rec.w}승 ${rec.l}패` : ''}</small></div>
           </div>
-        )}
-        {TABS.map((t) => (
-          <button key={t.id} className={`lol-tab ${screen === t.id || (t.id === 'standings' && screen === 'schedule') ? 'on' : ''}`}
-            onClick={() => { audio.sfx('select'); go(t.id) }}>{t.label}</button>
-        ))}
-        {season && <span className="lol-chip">패치 {currentPatch(season).id}</span>}
-      </nav>
-      {children}
+          <button className="lol-side-item small" onClick={() => { if (confirm('팀 선택 화면으로 돌아갑니다.')) go('title') }}><span className="ico">⇄</span><span className="lbl">팀 변경 / 새 게임</span></button>
+          <div className="lol-side-audio"><AudioToggle inline /></div>
+        </div>
+      </aside>
+
+      <div className="lol-main">
+        <header className="lol-top">
+          <div className="lol-hist">
+            <button aria-label="뒤로" disabled={!history.length} onClick={() => back()}>◀</button>
+            <button aria-label="앞으로" disabled={!fwd.length} onClick={() => forward()}>▶</button>
+          </div>
+          <h1 className="lol-crumb">{TITLE[screen] ?? ''}{crumb ? <> <i>›</i> {crumb}</> : null}</h1>
+          <span className="lol-chip">{stage}</span>
+          <span className="lol-chip alt">패치 {currentPatch(season).id}</span>
+          <button className="lol-continue" onClick={run}>
+            <span className="t">{act.label}</span><span className="s">{act.sub}</span><span className="arrow">▶</span>
+          </button>
+        </header>
+        <main className="lol-content">{children}</main>
+      </div>
     </div>
   )
 }

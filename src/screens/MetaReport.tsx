@@ -1,16 +1,18 @@
 import { CHAMP_BY_ID } from '../data'
 import { ChampIcon, TIER_COLOR } from '../components/Portraits'
-import { Btn, Card } from '../components/ui'
+import { AppShell } from '../components/AppShell'
+import { Card } from '../components/ui'
 import { currentPatch, useGame } from '../store/gameStore'
 
 export function MetaReport() {
-  const { season, go } = useGame()
+  const { season } = useGame()
   if (!season) return null
   const patch = currentPatch(season)
   const tiers = ['S', 'A', 'B'] as const
   return (
+    <AppShell>
     <div className="mx-auto max-w-6xl space-y-4 p-6">
-      <div className="flex items-center justify-between"><h1 className="text-2xl font-black">메타 / 티어 — 패치 {patch.id}</h1><Btn kind="ghost" onClick={() => go('dashboard')}>← 돌아가기</Btn></div>
+      <h1 className="lol-title text-xl font-black">메타 / 티어 — 패치 {patch.id}</h1>
       <p className="text-sm text-zinc-400">{patch.note}. 패치 {season.patches.length}개 적용 (3라운드마다 변경). 티어는 추정치이며 src/data/patches.json에서 수정할 수 있습니다.</p>
       <Card title="메타 성향">
         <div className="flex flex-wrap gap-3 text-sm">
@@ -33,5 +35,6 @@ export function MetaReport() {
         )
       })}
     </div>
+    </AppShell>
   )
 }

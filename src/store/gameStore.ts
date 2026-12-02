@@ -9,7 +9,11 @@ import { Rng, newSeed } from '../engine/rng'
 import { simulateAutoSeries, summarize, type GameSummary } from '../engine/series'
 import type { Patch } from '../types'
 
-export type Screen = 'title' | 'dashboard' | 'draft' | 'match' | 'post' | 'standings' | 'roster' | 'meta' | 'schedule'
+export type Screen = 'title' | 'dashboard' | 'draft' | 'match' | 'post' | 'inbox' | 'squad' | 'opposition' | 'fixtures' | 'competition' | 'meta' | 'scouting'
+  | 'standings' | 'roster' | 'schedule' // legacy ids (old saves / links) map to the new ones in go()
+/** Screens inside the management shell (the only ones the back/forward history tracks). */
+export const SHELL_SCREENS: Screen[] = ['dashboard', 'inbox', 'squad', 'opposition', 'fixtures', 'competition', 'meta', 'scouting']
+const ALIAS: Partial<Record<Screen, Screen>> = { standings: 'competition', roster: 'squad', schedule: 'fixtures' }
 const ids = TEAMS.map((t) => t.id)
 export const PATCH_EVERY = 3 // rounds
 
@@ -28,7 +32,12 @@ interface State {
   season: Season | null
   live: Live | null
   result: MatchResult | null // not persisted
+  history: Screen[]; fwd: Screen[] // not persisted
+  inboxRead: string[]
   go: (s: Screen) => void
+  back: () => void
+  forward: () => void
+  markRead: (id: string) => void
   newGame: (teamId: string) => void
   resetAll: () => void
   startNext: () => void
@@ -77,13 +86,27 @@ function afterSeries(season: Season, rng: Rng): Season {
 export const useGame = create<State>()(
   persist(
     (set, get) => ({
-      screen: 'title', userTeam: null, season: null, live: null, result: null,
-      go: (screen) => set({ screen }),
-      resetAll: () => set({ screen: 'title', userTeam: null, season: null, live: null, result: null }),
+      screen: 'title', userTeam: null, season: null, live: null, result: null, history: [], fwd: [], inboxRead: [],
+      go: (to) => set((st) => {
+        const screen = ALIAS[to] ?? to
+        if (screen === st.screen) return st
+        const track = SHELL_SCREENS.includes(st.screen) && SHELL_SCREENS.includes(screen)
+        return { screen, history: track ? [...st.history, st.screen].slice(-30) : [], fwd: [] }
+      }),
+      back: () => set((st) => {
+        const prev = st.history[st.history.length - 1]
+        return prev ? { screen: prev, history: st.history.slice(0, -1), fwd: [...st.fwd, st.screen] } : st
+      }),
+      forward: () => set((st) => {
+        const next = st.fwd[st.fwd.length - 1]
+        return next ? { screen: next, fwd: st.fwd.slice(0, -1), history: [...st.history, st.screen] } : st
+      }),
+      markRead: (id) => set((st) => (st.inboxRead.includes(id) ? st : { inboxRead: [...st.inboxRead, id] })),
+      resetAll: () => set({ screen: 'title', userTeam: null, season: null, live: null, result: null, history: [], fwd: [], inboxRead: [] }),
       newGame: (teamId) => {
         const seed = newSeed()
         set({
-          userTeam: teamId, live: null, result: null, screen: 'dashboard',
+          userTeam: teamId, live: null, result: null, screen: 'dashboard', history: [], fwd: [], inboxRead: [],
           season: { seed, regular: buildRegularSchedule(ids, seed), playoffs: [], round: 1, stage: 'regular', patches: [PATCHES[0]], champion: null },
         })
       },
@@ -160,7 +183,7 @@ export const useGame = create<State>()(
     }),
     {
       name: 'lck-manager-save-v2',
-      partialize: (s) => ({ userTeam: s.userTeam, season: s.season, screen: s.screen === 'title' ? 'title' : 'dashboard' }),
+      partialize: (s) => ({ userTeam: s.userTeam, season: s.season, inboxRead: s.inboxRead, screen: s.screen === 'title' ? 'title' : 'dashboard' }),
     },
   ),
 )

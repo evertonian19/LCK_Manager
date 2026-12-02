@@ -1,6 +1,7 @@
 import { TEAM_BY_ID, TEAMS } from '../data'
 import { TeamBadge } from '../components/Portraits'
-import { Btn, Card } from '../components/ui'
+import { AppShell } from '../components/AppShell'
+import { Card } from '../components/ui'
 import { seriesScore, standings, type Series } from '../engine/league'
 import { useGame } from '../store/gameStore'
 
@@ -22,7 +23,7 @@ export function MiniStandings({ highlight }: { highlight?: string }) {
   )
 }
 
-const Row = ({ s, user }: { s: Series; user: string }) => {
+export const Row = ({ s, user }: { s: Series; user: string }) => {
   const [a, b] = seriesScore(s)
   const mine = s.a === user || s.b === user
   return (
@@ -35,30 +36,20 @@ const Row = ({ s, user }: { s: Series; user: string }) => {
 }
 
 export function StandingsScreen() {
-  const { season, userTeam, go } = useGame()
+  const { season, userTeam } = useGame()
   if (!season || !userTeam) return null
-  const rounds = Array.from({ length: 18 }, (_, i) => i + 1)
   return (
-    <div className="mx-auto max-w-6xl space-y-4 p-6">
-      <div className="flex items-center justify-between"><h1 className="text-2xl font-black">순위 / 일정</h1><Btn kind="ghost" onClick={() => go('dashboard')}>← 돌아가기</Btn></div>
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card title="정규시즌 순위 (상위 6팀 플레이오프)"><MiniStandings highlight={userTeam} /></Card>
-        {season.playoffs.length > 0 && (
-          <Card title="플레이오프 (더블 엘리미네이션 Bo5)">
-            <div className="space-y-1">{season.playoffs.map((s) => <div key={s.id}><span className="text-xs text-zinc-500">{s.label}</span><Row s={s} user={userTeam} /></div>)}</div>
-          </Card>
-        )}
-      </div>
-      <Card title="라운드별 일정/결과">
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {rounds.map((r) => (
-            <div key={r} className={r === season.round && season.stage === 'regular' ? 'rounded border border-sky-600 p-2' : 'p-2'}>
-              <p className="mb-1 text-xs font-bold text-zinc-400">{r}라운드</p>
-              {season.regular.filter((s) => s.round === r).map((s) => <Row key={s.id} s={s} user={userTeam} />)}
-            </div>
-          ))}
+    <AppShell>
+      <div className="mx-auto max-w-6xl space-y-5 p-6">
+        <div className="grid gap-5 lg:grid-cols-2">
+          <Card title="정규시즌 순위 (상위 6팀 플레이오프)"><MiniStandings highlight={userTeam} /></Card>
+          {season.playoffs.length > 0 ? (
+            <Card title="플레이오프 (더블 엘리미네이션 Bo5)">
+              <div className="space-y-1">{season.playoffs.map((s) => <div key={s.id}><span className="text-xs text-[#785a28]">{s.label}</span><Row s={s} user={userTeam} /></div>)}</div>
+            </Card>
+          ) : <Card title="플레이오프"><p className="text-sm text-[#a09b8c]">정규시즌 종료 후 상위 6팀이 진출합니다.</p></Card>}
         </div>
-      </Card>
-    </div>
+      </div>
+    </AppShell>
   )
 }
