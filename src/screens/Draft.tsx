@@ -17,6 +17,7 @@ import { DEFAULT_SPELLS, SPELLS, spellIcon } from '../engine/spells'
 import { Lineup } from './Lineup'
 import '../styles/draft.css'
 import '../styles/cs.css'
+import '../styles/bc.css'
 
 const TABS: (Pos | 'ALL')[] = ['ALL', 'TOP', 'JGL', 'MID', 'ADC', 'SUP']
 const ROLE_KO: Record<Pos, string> = { TOP: '탑', JGL: '정글', MID: '미드', ADC: '원딜', SUP: '서폿' }
@@ -78,52 +79,39 @@ function BanReveal({ fx }: { fx: Fx }) {
   )
 }
 
-function PickColumn({ side, teamId, d, fx, active, preview, roster, canSwap, swapFrom, swapped, onSwap }: {
-  side: Side; teamId: string; d: DraftState; fx: Fx | null; active: boolean; preview: string | null; roster: ReturnType<typeof rosterOf>
+/** Five broadcast-style tiles of one side: champion art with the player's name, an empty slot shows the role and who is still to pick. */
+function PickTiles({ side, d, fx, active, preview, roster, canSwap, swapFrom, swapped, onSwap }: {
+  side: Side; d: DraftState; fx: Fx | null; active: boolean; preview: string | null; roster: ReturnType<typeof rosterOf>
   canSwap: boolean; swapFrom: number | null; swapped: number[]; onSwap: (i: number) => void
 }) {
-  const right = side === 'red'
   const picks = d.picks[side]
   const who = slotPlayers(picks, roster, d.assign?.[side])
-  const waiting = roster.filter((p) => !who.includes(p)) // players without a champion yet (role order)
+  const waiting = roster.filter((p) => !who.includes(p))
   const nextSlot = picks.length
   return (
-    <div className="w-64 shrink-0 space-y-2">
-      <div className={`flex items-center gap-2 ${right ? 'flex-row-reverse' : ''}`}>
-        <TeamBadge id={teamId} size={22} />
-        <span className="lol-title text-sm font-bold">{TEAM_BY_ID[teamId].short}</span>
-        <span className="text-[11px] text-[#a09b8c]">{side === 'blue' ? '블루 팀' : '레드 팀'}</span>
-      </div>
+    <div className={`bc-tiles ${side}`}>
       {Array.from({ length: 5 }, (_, i) => {
         const id = picks[i]
         const isNext = active && i === nextSlot
         const showPreview = isNext && !!preview
         const champ = id ? CHAMP_BY_ID[id] : showPreview ? CHAMP_BY_ID[preview!] : null
         const just = fx?.kind === 'pick' && fx.side === side && fx.slot === i
-        const auto = id && d.autoFilled[side].includes(id)
-        const player = id ? who[i] : waiting[i - picks.length] // empty slots show who is still to pick
+        const player = id ? who[i] : waiting[i - picks.length]
         const offRole = !!(id && player && !CHAMP_BY_ID[id].positions.includes(player.role))
         return (
           <div
             key={`${i}-${id ?? ''}-${who[i]?.id ?? ''}`}
-            className={`pick-card ${side} ${right ? 'right' : ''} ${champ ? '' : 'empty'} ${showPreview ? 'preview' : ''} ${isNext ? 'active' : ''} ${just ? 'just' : ''} ${swapped.includes(i) ? 'swapped' : ''} ${swapFrom === i ? 'swap-from' : ''}`}
+            className={`bc-tile ${side} ${champ ? 'has' : 'empty'} ${showPreview ? 'preview' : ''} ${isNext ? 'active' : ''} ${just ? 'just' : ''} ${swapped.includes(i) ? 'swapped' : ''} ${swapFrom === i ? 'swap-from' : ''}`}
           >
-            {champ && <img className="art" src={centeredArt(champ.id)} alt="" onError={(e) => { const im = e.currentTarget; if (im.src !== champ.splash) im.src = champ.splash }} />}
+            {champ ? <img className="art" src={champ.splash} alt="" /> : <span className="role">{player?.role ?? ''}</span>}
             {just && <span className="ring" />}
-            <div className="portrait">{champ ? <img src={champ.icon} alt="" /> : <span>{player?.role ?? ''}</span>}</div>
-            <div className="meta">
-              {player ? <span className="pname" title={proName(player)}><em>{TEAM_BY_ID[player.team].short}</em> {player.ign}</span> : <span className="text-xs text-[#a09b8c]">픽 {i + 1}</span>}
-              {player && <span className="role-tag"><b>{ROLE_KO[player.role]}</b><CondMeter playerId={player.id} compact /></span>}
-              {id ? (
-                <span className="text-[12px] text-[#c8aa6e]">{CHAMP_BY_ID[id].name}{player ? ` · 숙련 ${player.pool[id] ?? '풀 밖'}` : ''}{auto ? ' · 자동 배정' : ''}{offRole ? ' · 포지션 이탈' : ''}</span>
-              ) : (
-                <span className="text-[11px] text-[#a09b8c]">{isNext ? (showPreview ? `${champ!.name} 선택 중...` : '선택 중...') : '대기'}</span>
-              )}
+            {player && id && <div className="spells">{DEFAULT_SPELLS[player.role].map((sp) => <img key={sp} src={spellIcon(sp)} alt={SPELLS[sp].name} title={SPELLS[sp].name} />)}</div>}
+            {canSwap && id && <button className="swap-btn" title={swapFrom === null ? '챔피언 교체' : swapFrom === i ? '취소' : '여기와 교체'} aria-label="챔피언 교체" onClick={() => onSwap(i)}>⇄</button>}
+            <div className="cap" title={player ? proName(player) : undefined}>
+              {champ && <small>{champ.name}{player ? ` · 숙련 ${player.pool[champ.id] ?? '풀 밖'}` : ''}{offRole ? ' · 이탈' : ''}</small>}
+              <b>{player ? player.ign : `픽 ${i + 1}`}</b>
+              {player && <span className="cm"><CondMeter playerId={player.id} compact /></span>}
             </div>
-            {player && <div className="spells">{DEFAULT_SPELLS[player.role].map((sp) => <img key={sp} src={spellIcon(sp)} alt={SPELLS[sp].name} title={SPELLS[sp].name} />)}</div>}
-            {canSwap && id && (
-              <button className="swap-btn" title={swapFrom === null ? '챔피언 교체' : swapFrom === i ? '취소' : '여기와 교체'} aria-label="챔피언 교체" onClick={() => onSwap(i)}>⇄</button>
-            )}
           </div>
         )
       })}
@@ -134,6 +122,8 @@ function PickColumn({ side, teamId, d, fx, active, preview, roster, canSwap, swa
 export function DraftScreen() {
   const { live, season, userTeam, condition, growth, setDraft, finishDraft } = useGame()
   const [sel, setSel] = useState<string | null>(null)
+  const [hover, setHover] = useState<string | null>(null)
+  const [lastPick, setLastPick] = useState<string | null>(null)
   const [tab, setTab] = useState<Pos | 'ALL'>('ALL')
   const [q, setQ] = useState('')
   const [fx, setFx] = useState<Fx | null>(null)
@@ -168,6 +158,7 @@ export function DraftScreen() {
       if (gained) {
         const champId = s.kind === 'ban' ? bans[bans.length - 1] : picks[picks.length - 1]
         setFx({ key: d.step, kind: s.kind, side: s.side, slot: (s.kind === 'ban' ? bans.length : picks.length) - 1, champId })
+        if (s.kind === 'pick') setLastPick(champId)
         audio.sfx(s.kind === 'ban' ? 'ban' : 'pickIn')
       } else {
         setFx(null)
@@ -263,7 +254,6 @@ export function DraftScreen() {
     }
   }
 
-  const phase = done ? '밴픽 완료' : d.step < 6 ? '밴 단계 1' : d.step < 12 ? '픽 단계 1' : d.step < 16 ? '밴 단계 2' : '픽 단계 2'
   // "블루 팀 픽 3": which side acts and which of its bans/picks this is
   const stepNo = step ? DRAFT_ORDER.slice(0, d.step).filter((s) => s.side === step.side && s.kind === step.kind).length + 1 : 0
   const stepLabel = done || !step ? '밴픽 완료' : `${step.side === 'blue' ? '블루' : '레드'} 팀 ${banPhase ? '밴' : '픽'} ${stepNo}`
@@ -274,97 +264,81 @@ export function DraftScreen() {
   const confirmLabel = !myTurn ? '상대 차례'
     : banPhase ? (sel ? '챔피언 금지' : '금지할 챔피언을 선택')
     : (sel ? '선택 확정' : '챔피언을 선택')
-  const R = 32, C = 2 * Math.PI * R
   const frac = Math.max(0, Math.min(1, left / DURATION))
 
   if (ready && preview) {
     const wins = (t: string) => live!.games.filter((g) => g.winner === t).length
     return <div className="lol"><Lineup blueId={live!.blue} redId={live!.red} d={d} preview={preview} wins={[wins(live!.blue), wins(live!.red)]} patchId={patch.id} onStart={start} /></div>
   }
-  const bgChamp = sel ?? (d.picks[userSide].length ? d.picks[userSide][d.picks[userSide].length - 1] : null)
+  const bgChamp = sel ?? hover ?? fx?.champId ?? lastPick
+  const series = [...season!.regular, ...season!.playoffs].find((x) => x.id === live!.seriesId)
+  const wins = (t: string) => live!.games.filter((g) => g.winner === t).length
+  const pickerOpen = myTurn && !done && swapFrom === null
 
   return (
-    <div className="lol cs">
-      <div className="cs-bg" style={bgChamp ? { backgroundImage: `url(${centeredArt(bgChamp)})` } : undefined} />
+    <div className="lol cs bc">
+      <div className="bc-bg">{bgChamp ? <img key={bgChamp} src={centeredArt(bgChamp)} alt="" onError={(e) => { const im = e.currentTarget; const c = CHAMP_BY_ID[bgChamp]; if (c && im.src !== c.splash) im.src = c.splash }} /> : null}</div>
       {fx?.kind === 'pick' && <div key={`f${fx.key}`} className="fx-flash" />}
       {fx?.kind === 'ban' && (<><div key={`b${fx.key}`} className="fx-flash ban" /><BanReveal key={`r${fx.key}`} fx={fx} /></>)}
       {toast && <div className="toast">{toast}</div>}
 
-      <div className="cs-wrap mx-auto max-w-[1500px] px-4 py-3">
-        {/* top bar */}
-        <div className="cs-top mb-3 flex items-center justify-between gap-3 px-4 py-2">
-          <div className="flex items-center gap-3">
-            <TeamBadge id={live!.blue} size={26} />
-            <BanRow side="blue" d={d} fx={fx} active={!!step && step.side === 'blue' && banPhase} />
-          </div>
-          <div className="flex flex-col items-center">
-            <span className={`lol-title step-label ${step?.side ?? ''}`}>{stepLabel}</span>
-            <span className="text-[11px] text-[#a09b8c]">{phase} · {live!.games.length + 1}세트{live!.locked.length > 0 ? ` · 🔒 피어리스 ${live!.locked.length}` : ''}</span>
-            <div className={`timer ${left <= 5 && !done ? 'low' : ''}`}>
-              <svg viewBox="0 0 80 80"><circle cx="40" cy="40" r={R} fill="none" stroke="#1e2328" strokeWidth="5" />
-                <circle cx="40" cy="40" r={R} fill="none" stroke={left <= 5 ? '#ff5c5c' : '#c8aa6e'} strokeWidth="5" strokeDasharray={C} strokeDashoffset={C * (1 - (done ? 0 : frac))} strokeLinecap="round" /></svg>
-              <span className="num">{done ? '✓' : Math.ceil(left)}</span>
-            </div>
-            <span className="text-sm text-[#f0e6d2]">{caption}</span>
-          </div>
-          <div className="flex items-center gap-3">
-            <BanRow side="red" d={d} fx={fx} active={!!step && step.side === 'red' && banPhase} />
-            <TeamBadge id={live!.red} size={26} />
-          </div>
+      {/* champion picker: only on the user's turn, over the backdrop */}
+      <div className={`bc-picker ${pickerOpen ? 'open' : ''}`} aria-hidden={!pickerOpen}>
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          {TABS.map((t) => (
+            <button key={t} onClick={() => { audio.sfx('select'); setTab(t) }} className={`cs-tab ${tab === t ? 'on' : ''}`}>{t === 'ALL' ? '전체' : ROLE_KO[t]}</button>
+          ))}
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="챔피언 검색" className="cs-search ml-auto" />
         </div>
-
-        <div className="flex gap-3">
-          <PickColumn side="blue" teamId={live!.blue} d={d} fx={fx} active={!!step && step.side === 'blue' && !banPhase} preview={userSide === 'blue' && myTurn && !banPhase ? sel : null} roster={rosters.blue} canSwap={userSide === 'blue' && d.picks.blue.length >= 2} swapFrom={userSide === 'blue' ? swapFrom : null} swapped={userSide === 'blue' ? swapped : []} onSwap={onSwap} />
-
-          <div className="min-w-0 flex-1">
-            {(
-              <div className="cs-center p-3">
-                <div className="mb-2 flex flex-wrap items-center gap-2">
-                  {TABS.map((t) => (
-                    <button key={t} onClick={() => { audio.sfx('select'); setTab(t) }} className={`cs-tab ${tab === t ? 'on' : ''}`}>
-                      {t === 'ALL' ? '전체' : ROLE_KO[t]}
-                    </button>
-                  ))}
-                  <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="챔피언 검색" className="cs-search ml-auto" />
-                </div>
-                <div className="cs-grid grid max-h-[50vh] grid-cols-[repeat(auto-fill,minmax(70px,1fr))] gap-2 overflow-y-auto p-1">
-                  {list.map((c) => {
-                    const off = taken.has(c.id)
-                    const mm = banPhase ? 0 : mine.reduce((m, p) => Math.max(m, p.pool[c.id] ?? 0), 0) // best mastery on my roster
-                    return (
-                      <button key={c.id} disabled={off || !myTurn} title={mm ? `${c.name} · 내 선수 최고 숙련도 ${mm}` : c.name} onClick={() => { audio.sfx('select'); setSel(c.id) }} className={`champ-tile ${sel === c.id ? 'sel' : ''}`}>
-                        <ChampIcon id={c.id} size={58} />
-                        <span className="absolute right-1 top-1"><TierBadge tier={tierOf(patch, c.id)} /></span>
-                        {mm > 0 && <span className={`mastery ${mm >= 85 ? 'hi' : mm >= 70 ? 'mid' : 'lo'}`} />}
-                        {d.locked.includes(c.id) && <span className="lock">🔒</span>}
-                        <span className="block w-full truncate text-center text-[10px] text-[#a09b8c]">{c.name}</span>
-                      </button>
-                    )
-                  })}
-                </div>
-                <div className="cs-foot mt-3 flex flex-col items-center gap-3 pt-2">
-                  <div className="flex min-w-0 items-center gap-3">
-                    {sel ? (
-                      <div className="sel-banner" style={{ backgroundImage: `url(${centeredArt(sel)}), url(${CHAMP_BY_ID[sel].splash})` }}>
-                        <div className="sel-info">
-                          <b className="sel-name">{CHAMP_BY_ID[sel].name}</b>
-                          <span className="sel-title">{CHAMP_BY_ID[sel].title}</span>
-                          <span className="text-xs text-[#d7cfbd]"><TierBadge tier={tierOf(patch, sel)} /> {CHAMP_BY_ID[sel].positions.map((p) => ROLE_KO[p]).join('/')} · {CHAMP_BY_ID[sel].dmg === 'AP' ? '마법 피해' : CHAMP_BY_ID[sel].dmg === 'AD' ? '물리 피해' : '혼합 피해'}</span>
-                          {best && !banPhase && <span className="text-xs text-[#d7cfbd]">숙련도 최고: {best.p.ign} ({best.m || '풀 밖'})</span>}
-                          {hints.length > 0 && <span className="text-xs text-[#0ac8b9]">{hints.join(' · ')}</span>}
-                        </div>
-                      </div>
-                    ) : <span className="text-sm text-[#a09b8c]">{myTurn ? '챔피언을 선택하세요' : '상대가 선택하는 중...'}</span>}
-                  </div>
-                  <button className={`cs-lock ${banPhase ? 'ban' : ''} ${myTurn && sel ? 'ready' : ''} ${myTurn ? '' : 'waiting'}`} disabled={!sel || !myTurn} onClick={confirm}>
-                    {!myTurn && <span className="dots" aria-hidden />}{confirmLabel}{myTurn && sel && !banPhase ? ' 🔒' : ''}
-                  </button>
-                </div>
-              </div>
-            )}
+        <div className="cs-grid grid max-h-[36vh] grid-cols-[repeat(auto-fill,minmax(62px,1fr))] gap-2 overflow-y-auto p-1">
+          {list.map((c) => {
+            const off = taken.has(c.id)
+            const mm = banPhase ? 0 : mine.reduce((m, p) => Math.max(m, p.pool[c.id] ?? 0), 0)
+            return (
+              <button key={c.id} disabled={off || !myTurn} onMouseEnter={() => setHover(c.id)} onMouseLeave={() => setHover(null)} title={mm ? `${c.name} · 내 선수 최고 숙련도 ${mm}` : c.name} onClick={() => { audio.sfx('select'); setSel(c.id) }} className={`champ-tile ${sel === c.id ? 'sel' : ''}`}>
+                <ChampIcon id={c.id} size={52} />
+                <span className="absolute right-1 top-1"><TierBadge tier={tierOf(patch, c.id)} /></span>
+                {mm > 0 && <span className={`mastery ${mm >= 85 ? 'hi' : mm >= 70 ? 'mid' : 'lo'}`} />}
+                {d.locked.includes(c.id) && <span className="lock">🔒</span>}
+                <span className="block w-full truncate text-center text-[10px] text-[#a09b8c]">{c.name}</span>
+              </button>
+            )
+          })}
+        </div>
+        <div className="bc-pickfoot">
+          <div className="min-w-0 text-sm">
+            {sel ? (
+              <>
+                <b className="text-[#f0e6d2]">{CHAMP_BY_ID[sel].name}</b> <span className="text-[#c8aa6e]">{CHAMP_BY_ID[sel].title}</span>
+                <span className="ml-2 text-xs text-[#d7cfbd]"><TierBadge tier={tierOf(patch, sel)} /> {CHAMP_BY_ID[sel].positions.map((p) => ROLE_KO[p]).join('/')} · {CHAMP_BY_ID[sel].dmg === 'AP' ? '마법' : CHAMP_BY_ID[sel].dmg === 'AD' ? '물리' : '혼합'}{best && !banPhase ? ` · 숙련 ${best.p.ign} ${best.m || '풀 밖'}` : ''}</span>
+                {hints.length > 0 && <div className="text-xs text-[#0ac8b9]">{hints.join(' · ')}</div>}
+              </>
+            ) : <span className="text-[#a09b8c]">{banPhase ? '금지할 챔피언을 선택하세요' : '챔피언을 선택하세요'}</span>}
           </div>
+          <button className={`cs-lock ${banPhase ? 'ban' : ''} ${myTurn && sel ? 'ready' : ''}`} disabled={!sel || !myTurn} onClick={confirm}>{confirmLabel}{myTurn && sel && !banPhase ? ' 🔒' : ''}</button>
+        </div>
+      </div>
 
-          <PickColumn side="red" teamId={live!.red} d={d} fx={fx} active={!!step && step.side === 'red' && !banPhase} preview={userSide === 'red' && myTurn && !banPhase ? sel : null} roster={rosters.red} canSwap={userSide === 'red' && d.picks.red.length >= 2} swapFrom={userSide === 'red' ? swapFrom : null} swapped={userSide === 'red' ? swapped : []} onSwap={onSwap} />
+      <div className="bc-bottom">
+        <div className="bc-row">
+          <div className="bc-bans left"><BanRow side="blue" d={d} fx={fx} active={!!step && step.side === 'blue' && banPhase} /></div>
+          <div className={`bc-banner ${step?.side ?? ''}`}>
+            <b>{stepLabel}</b>
+            <small>{caption}</small>
+          </div>
+          <div className="bc-bans right"><BanRow side="red" d={d} fx={fx} active={!!step && step.side === 'red' && banPhase} /></div>
+        </div>
+        <div className={`bc-timer ${left <= 5 && !done ? 'low' : ''}`}><i style={{ width: `${(done ? 0 : frac) * 100}%` }} /></div>
+        <div className="bc-bar">
+          <PickTiles side="blue" d={d} fx={fx} active={!!step && step.side === 'blue' && !banPhase} preview={userSide === 'blue' && myTurn && !banPhase ? sel : null} roster={rosters.blue} canSwap={userSide === 'blue' && d.picks.blue.length >= 2} swapFrom={userSide === 'blue' ? swapFrom : null} swapped={userSide === 'blue' ? swapped : []} onSwap={onSwap} />
+          <div className="bc-center">
+            <small>{series?.label ?? '매치'} · {live!.games.length + 1}세트</small>
+            <em>{TEAM_BY_ID[live!.blue].short} 선픽</em>
+            <div className="bc-vs"><TeamBadge id={live!.blue} size={34} /><span>▸</span><TeamBadge id={live!.red} size={34} /></div>
+            <div className="bc-score"><b>{wins(live!.blue)}</b><b>{wins(live!.red)}</b></div>
+            <small>PATCH {patch.id}{live!.locked.length > 0 ? ` · 🔒 ${live!.locked.length}` : ''}</small>
+          </div>
+          <PickTiles side="red" d={d} fx={fx} active={!!step && step.side === 'red' && !banPhase} preview={userSide === 'red' && myTurn && !banPhase ? sel : null} roster={rosters.red} canSwap={userSide === 'red' && d.picks.red.length >= 2} swapFrom={userSide === 'red' ? swapFrom : null} swapped={userSide === 'red' ? swapped : []} onSwap={onSwap} />
         </div>
       </div>
     </div>

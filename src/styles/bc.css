@@ -1,0 +1,71 @@
+/* Broadcast-style champion select: champion art fills the "player cam" area, a bottom bar holds ten pick tiles around a match panel. */
+.bc { height: 100vh; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; background: #04070e; }
+.bc-bg { position: fixed; inset: 0; z-index: 0; background: radial-gradient(ellipse at 50% 30%, #1a2742 0%, #070b15 70%); }
+.bc-bg::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(4, 7, 14, 0.12) 0%, rgba(4, 7, 14, 0) 30%, rgba(4, 7, 14, 0.5) 64%, #04070e 88%), radial-gradient(ellipse at 50% 35%, transparent 45%, rgba(2, 4, 10, 0.75) 100%); }
+.bc-bg img { position: absolute; left: 50%; top: 0; width: min(100%, 1500px); height: 76vh; object-fit: cover; object-position: center 25%; transform: translateX(-50%); animation: bcBg 0.7s ease both; -webkit-mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent); mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent); }
+@keyframes bcBg { from { opacity: 0; transform: translateX(-50%) scale(1.06); } to { opacity: 1; transform: translateX(-50%) scale(1); } }
+
+/* picker, shown on the user's turn */
+.bc-picker { position: absolute; z-index: 5; left: 50%; top: 16px; width: min(960px, 94vw); padding: 14px 16px 12px; border-radius: 14px; background: rgba(6, 12, 24, 0.82); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); box-shadow: 0 14px 50px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(200, 170, 110, 0.25); transform: translate(-50%, -14px); opacity: 0; pointer-events: none; transition: opacity 0.3s ease, transform 0.3s ease; }
+.bc-picker.open { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+.bc-pickfoot { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+.bc-pickfoot .cs-lock { min-width: 220px; padding: 11px 30px; font-size: 14px; }
+
+/* bottom bar */
+.bc-bottom { position: relative; z-index: 2; width: 100%; max-width: 1560px; margin: 0 auto; padding: 0 14px 14px; }
+.bc-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(250px, 300px) minmax(0, 1fr); align-items: end; gap: 0; margin-bottom: 6px; }
+.bc-bans { display: flex; }
+.bc-bans.right { justify-content: flex-end; }
+.bc .ban-slot { width: 44px; height: 44px; border-radius: 0; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14); background: rgba(8, 14, 26, 0.7); }
+.bc .ban-slot + .ban-slot { margin-left: 0; }
+.bc-banner { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 64px; padding: 0 12px; text-align: center; background: linear-gradient(180deg, rgba(10, 16, 32, 0.92), rgba(6, 10, 20, 0.92)); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1); }
+.bc-banner b { font-size: 20px; font-weight: 900; letter-spacing: 0.1em; color: #f0e6d2; text-shadow: 0 0 16px rgba(200, 170, 110, 0.45); }
+.bc-banner.blue b { color: #8fe3f2; } .bc-banner.red b { color: #ff9aa8; }
+.bc-banner small { margin-top: 3px; font-size: 11px; color: #c4beae; }
+.bc-timer { height: 4px; margin-bottom: 6px; background: rgba(255, 255, 255, 0.12); }
+.bc-timer i { display: block; height: 100%; background: #f0e6d2; transition: width 0.2s linear; box-shadow: 0 0 10px rgba(240, 230, 210, 0.7); }
+.bc-timer.low i { background: #ff5c5c; box-shadow: 0 0 10px rgba(255, 92, 92, 0.8); }
+.bc-bar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(250px, 300px) minmax(0, 1fr); align-items: stretch; background: rgba(5, 9, 18, 0.9); box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.5); }
+.bc-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+
+.bc-tile { position: relative; height: clamp(150px, 22vh, 210px); overflow: hidden; background: linear-gradient(180deg, #0c1426, #070c18); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06); }
+.bc-tile .art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 10%; }
+.bc-tile::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 52%, rgba(3, 6, 14, 0.92) 100%); pointer-events: none; }
+.bc-tile .role { position: absolute; inset: 0; display: grid; place-items: center; padding-bottom: 28px; font-size: 20px; font-weight: 800; letter-spacing: 0.12em; color: rgba(255, 255, 255, 0.22); }
+.bc-tile .cap { position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; padding: 6px 4px 7px; text-shadow: 0 2px 8px #000; }
+.bc-tile .cap small { max-width: 100%; font-size: 10px; color: #d7cfbd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bc-tile .cap b { max-width: 100%; font-size: 15px; font-weight: 800; color: #f0e6d2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bc-tile .cap .cm { margin-top: 1px; transform: scale(0.85); }
+.bc-tile .spells { position: absolute; z-index: 2; top: 5px; right: 5px; display: flex; flex-direction: column; gap: 3px; }
+.bc-tile .spells img { width: 20px; height: 20px; border-radius: 3px; box-shadow: 0 0 0 1px rgba(200, 170, 110, 0.6); }
+.bc-tile .swap-btn { position: absolute; z-index: 3; top: 5px; left: 5px; width: 22px; height: 22px; display: grid; place-items: center; font-size: 13px; color: #f0e6d2; border-radius: 4px; border: 0; background: rgba(1, 10, 19, 0.7); cursor: pointer; }
+.bc-tile .swap-btn:hover { background: rgba(200, 170, 110, 0.4); }
+.bc-tile.blue { border-bottom: 3px solid #0397ab; } .bc-tile.red { border-bottom: 3px solid #be1e37; }
+.bc-tile.preview .art { opacity: 0.6; filter: saturate(0.6); }
+.bc-tile.active { animation: bcActive 1.3s ease-in-out infinite; z-index: 1; }
+@keyframes bcActive { 0%, 100% { box-shadow: inset 0 0 0 2px rgba(240, 230, 210, 0.45); } 50% { box-shadow: inset 0 0 0 3px #fff, 0 0 22px rgba(240, 230, 210, 0.5); } }
+.bc-tile.active .role { color: rgba(255, 255, 255, 0.55); }
+.bc-tile.swap-from { box-shadow: inset 0 0 0 3px #0ac8b9; }
+.bc-tile.swapped { animation: swapFlip 0.6s ease; }
+/* the "촹~" moment: art revealed by a travelling gradient mask + light sweep + bloom */
+.bc-tile.just { animation: csBloom 1.1s ease-out; }
+.bc-tile.just .art { animation: csArt 0.85s cubic-bezier(0.16, 0.84, 0.28, 1) both; -webkit-mask-image: linear-gradient(90deg, #000 calc(var(--m) - 30%), transparent var(--m)); mask-image: linear-gradient(90deg, #000 calc(var(--m) - 30%), transparent var(--m)); }
+.bc-tile.red.just .art { -webkit-mask-image: linear-gradient(270deg, #000 calc(var(--m) - 30%), transparent var(--m)); mask-image: linear-gradient(270deg, #000 calc(var(--m) - 30%), transparent var(--m)); }
+.bc-tile.just::before { content: ''; position: absolute; inset: -20%; z-index: 3; background: linear-gradient(115deg, transparent 36%, rgba(255, 245, 210, 0.9) 50%, transparent 64%); transform: translateX(-120%); animation: shine 0.8s ease-out 0.05s forwards; pointer-events: none; }
+
+/* match panel */
+.bc-center { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 8px 10px; text-align: center; background: linear-gradient(180deg, #1a1f55, #0e1238); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1); color: #e8e6ff; }
+.bc-center small { font-size: 10px; letter-spacing: 0.12em; color: #b9b6e6; }
+.bc-center em { font-style: normal; font-size: 11px; color: #f0e6d2; }
+.bc-vs { display: flex; align-items: center; gap: 12px; }
+.bc-vs span { color: #9a97c8; font-size: 12px; }
+.bc-score { display: flex; gap: 38px; font-size: 24px; font-weight: 800; }
+@media (max-width: 1000px) {
+  .bc-bar, .bc-row { grid-template-columns: 1fr; }
+  .bc-tile { height: 120px; }
+  .bc-center { order: -1; }
+  .bc { height: auto; min-height: 100vh; }
+}
+
+/* keep the global volume control out of the pick bar */
+body:has(.bc) .fixed.bottom-4.right-4 { bottom: auto; top: 12px; right: 12px; }
