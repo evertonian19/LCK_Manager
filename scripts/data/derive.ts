@@ -162,6 +162,7 @@ const OVR_W: Record<Pos, Attrs> = {
 }
 export const MIN_POOL_GAMES = 25
 const SMALL_SAMPLE = 30
+const SMALL_PENALTY_GAMES = 80
 
 const sd = (xs: number[]) => { const m = xs.reduce((a, b) => a + b, 0) / xs.length; return Math.sqrt(xs.reduce((a, b) => a + (b - m) ** 2, 0) / xs.length) }
 
@@ -236,6 +237,15 @@ export function build(raw: Raw): { players: Built[]; slots: Slot[]; notes: strin
       for (const k of ATTR_KEYS) attrs[k] = Math.round(wr * ra[k] + (1 - wr) * attrs[k])
       overall = Math.round(wr * ovrOf(r.z) + (1 - wr) * overall)
       notes.push(`rated ${s.lp.id}: ${overall} from ${Math.round(r.n)} weighted games`)
+    }
+    // few pro games in three seasons (rookies, newcomers): the estimate is shaky, so lean cautious by up to 4 points
+    const lname = s.lp.page.replace(/\s*\(.*\)\s*$/, '').trim().toLowerCase()
+    const proGames = raw.pg ? raw.pg.filter((g) => g.role === s.role && g.link.replace(/\s*\(.*\)\s*$/, '').trim().toLowerCase() === lname).length : sample
+    const pen = proGames < SMALL_PENALTY_GAMES ? Math.round(4 * (1 - proGames / SMALL_PENALTY_GAMES)) : 0
+    if (pen > 0) {
+      overall = Math.max(40, overall - pen)
+      for (const k of ATTR_KEYS) attrs[k] = Math.max(40, attrs[k] - pen)
+      notes.push(`small sample -${pen}: ${s.lp.id} (${proGames} pro games)`)
     }
 
     const poolAgg: Record<string, PoolEntry> = {}
