@@ -19,6 +19,8 @@
     "sync-intl": "tsx scripts/data/intl.ts",
     "sync-draft": "tsx scripts/data/draft-stats.ts && tsx scripts/data/positions.ts",
     "sync-positions": "tsx scripts/data/positions.ts",
+    "sync-benchmarks": "tsx scripts/data/benchmarks.ts",
+    "calibrate-sim": "tsx scripts/calibrate-sim.ts",
     "audit-ratings": "tsx scripts/data/audit.ts",
     "fetch-audio": "tsx scripts/fetch-audio.ts",
     "sync-builds": "tsx scripts/data/item-builds.ts"

@@ -171,7 +171,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
   }
   const dragonKinds = [...DRAGON_TYPES].sort(() => rng.next() - 0.5)
   const dragonLog: string[] = []
-  let nextDragon = 300, grubsLeft = 3, heraldTaken = false, nextBaron = 1200, soulSide: Side | null = null
+  let nextDragon = 300, grubsLeft = 3, heraldTaken = false, nextBaron = 1380, soulSide: Side | null = null
   let elderAt = Infinity, elderBuff: { side: Side; until: number } | null = null
   let baronBuff: { side: Side; until: number } | null = null
   const events: GameEvent[] = []
@@ -332,6 +332,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
   }
 
   // ---- structures ----
+  const INHIB_FROM = 1200, NEXUS_FROM = 1380 // pro games rarely end before ~24 min: inhibitors need a real push, the nexus a won fight
   const bestLane = (s: Side): Lane => {
     // lane where this side has the most push (closest to enemy base)
     const sign = s === 'blue' ? 1 : -1
@@ -354,7 +355,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
   }
   function takeInhib(att: Side, lane: Lane, now: number): boolean {
     const def = other(att), li = laneIdx(lane)
-    if (inhibUp[def][li] > now || now < 900) return false
+    if (inhibUp[def][li] > now || (now < INHIB_FROM && !(baronBuff?.side === att && now < baronBuff.until))) return false
     inhibUp[def][li] = now + 300
     inhibDownEver[def][li] = true
     const [x, y] = towerPos(def, lane, 2)
@@ -365,10 +366,13 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
   const inhibIsDown = (def: Side, now: number) => inhibUp[def].some((u) => u > now)
   function tryNexus(att: Side, now: number, deadEnemies: number): boolean {
     const def = other(att)
-    if (!inhibIsDown(def, now) || now < 1080) return false
-    const p = deadEnemies >= 4 ? 0.95 : deadEnemies >= 3 ? 0.8 : deadEnemies >= 2 ? 0.45 : 0.12
-    if (!rng.chance(p)) return false
+    if (!inhibIsDown(def, now) || now < NEXUS_FROM) return false
+    const p = deadEnemies >= 4 ? 0.95 : deadEnemies >= 3 ? 0.85 : deadEnemies >= 2 ? 0.5 : deadEnemies >= 1 ? 0.08 : 0.01
+    // a long stalemate gets resolved eventually: the pressure on the base keeps growing
+    if (!rng.chance(Math.min(0.97, p * (1 + Math.max(0, now / 60 - 24) * 0.35)))) return false
     winner = att
+    cnt.towers[att] += 2 // the two nexus towers fall before the nexus
+    for (const k of [0, 1]) push({ t: now + 2 + k * 2, type: 'tower', side: att, x: BASE[def][0], y: BASE[def][1], lane: 'MID', text: `${teamName(att)}, 넥서스 타워 파괴` })
     push({ t: now + 8, type: 'nexus', side: att, x: BASE[def][0], y: BASE[def][1], big: true, text: `${teamName(att)}, 넥서스 파괴! 승리` })
     return true
   }
@@ -380,15 +384,16 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
     const deadN = 5 - dead
     if (deadN < 2) return
     // objective first
-    if (rng.chance(0.6) && takeAvailableObjective(w, now, true)) return
+    const buffed = baronBuff?.side === w && now < baronBuff.until
+    if (!buffed && rng.chance(0.5) && takeAvailableObjective(w, now, true)) return
     if (tryNexus(w, now, deadN)) return
     const lns = lane ? lane : bestLane(w)
-    const chain = deadN >= 4 ? 3 : deadN >= 3 ? 2 : 1
+    const chain = deadN >= 4 ? 4 : deadN >= 3 ? 3 : 2
     const ward = alive(w, now + 1)
     const who = ward.length ? rng.pick(ward) : undefined
     for (let i = 0; i < chain; i++) {
       if (winner) return
-      if (now < 420 || !rng.chance(0.5 - i * 0.15 + (baronBuff?.side === w && now < baronBuff.until ? 0.3 : 0))) break
+      if (now < 540 || !rng.chance(0.7 - i * 0.1 + (baronBuff?.side === w && now < baronBuff.until ? 0.3 : 0))) break
       takeTower(w, lns, now + 3 + i * 5, who)
     }
   }
@@ -396,7 +401,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
   // ---- objectives ----
   function objectiveAvailable(now: number): 'baron' | 'elder' | 'dragon' | 'herald' | 'grubs' | null {
     if (now >= elderAt) return 'elder'
-    if (now >= nextBaron && now >= 1200) return 'baron'
+    if (now >= nextBaron && now >= 1380) return 'baron'
     if (soulSide === null && now >= nextDragon && cnt.dragons.blue < 4 && cnt.dragons.red < 4) return 'dragon'
     if (!heraldTaken && now >= 840 && now < 1185) return 'herald'
     if (grubsLeft > 0 && now >= 360 && now < 840) return 'grubs'
@@ -418,7 +423,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       side$(w).forEach((p) => addGold(p, 120))
       push({ t: now, type: 'elder', side: w, x: pos[0], y: pos[1], big: true, text: `${teamName(w)}, 장로 드래곤 처치${stolen ? ' (스틸!)' : ''}` })
     } else if (kind === 'baron') {
-      cnt.barons[w]++; nextBaron = now + 420; baronBuff = { side: w, until: now + 180 }
+      cnt.barons[w]++; nextBaron = now + 600; baronBuff = { side: w, until: now + 180 }
       side$(w).forEach((p) => addGold(p, 300))
       push({ t: now, type: 'baron', side: w, x: pos[0], y: pos[1], big: true, text: `${teamName(w)}, 내셔 남작 처치${stolen ? ' (스틸!)' : ''}` })
     } else if (kind === 'herald') {
@@ -566,12 +571,13 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       }
     }
 
-    const nEvents = rng.chance(m < 4 ? 0.012 : m < 10 ? 0.032 : m < 20 ? 0.04 : 0.045) ? 1 : 0
+    const nEvents = rng.chance(m < 4 ? 0.012 : m < 10 ? 0.034 : m < 20 ? 0.04 : 0.033) ? 1 : 0
     for (let k = 0; k < nEvents && !winner; k++) event(now + rng.range(0, 8))
     // planned objective check every tick once up
-    if (!winner && objectiveAvailable(now) && rng.chance(0.22)) contestObjective(now + rng.range(0, 6))
-    if (!winner && m > 14 && rng.chance(0.015)) siege(now + rng.range(0, 8))
-    if (!winner && m > 9 && rng.chance(0.17)) pressure(now + rng.range(0, 8))
+    if (!winner && objectiveAvailable(now) && rng.chance(m < 9 ? 0.09 : 0.22)) contestObjective(now + rng.range(0, 6))
+    const pushing = inhibIsDown('blue', now) || inhibIsDown('red', now) || (!!baronBuff && now < baronBuff.until)
+    if (!winner && m > 14 && rng.chance(pushing ? 0.09 + Math.min(0.1, Math.max(0, m - 26) * 0.012) : 0.02)) siege(now + rng.range(0, 8))
+    if (!winner && m > 9 && rng.chance(m < 22 ? 0.1 : 0.09)) pressure(now + rng.range(0, 8))
   }
 
   function event(now: number) {
@@ -602,7 +608,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       const bs = l === 'BOT' ? blue : [rng.pick(blue)], rs = l === 'BOT' ? red : [rng.pick(red)]
       const pos = lanePos(l, mover.wave(l))
       const f = resolveFight(bs, rs, 'skirmish', pos, now, l)
-      if (f && m > 8 && f.deathsL.length && rng.chance(0.15)) takeTower(f.winner, l, now + 6)
+      if (f && m > 10 && f.deathsL.length && rng.chance(0.15)) takeTower(f.winner, l, now + 6)
       return
     }
     if (kind === 'gank') {
@@ -627,7 +633,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       // lane already shoved into the victim's tower: it is a dive
       const dive = m > 5 && (g.side === 'blue' ? lanePush[laneIdx(l)] > 0.35 : lanePush[laneIdx(l)] < -0.35)
       const f = resolveFight(g.side === 'blue' ? att : def, g.side === 'blue' ? def : att, 'gank', pos, when, l, dive ? 'dive' : undefined)
-      if (f && f.winner === g.side && m > 8 && rng.chance(0.15)) takeTower(g.side, l, when + 6, g)
+      if (f && f.winner === g.side && m > 10 && rng.chance(0.15)) takeTower(g.side, l, when + 6, g)
       return
     }
     if (kind === 'skirmish') {
@@ -701,7 +707,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       if (rng.chance(pOk)) {
         push({ t: now + 4, type: 'fight', side: cand.side, x: BASE[def][0], y: BASE[def][1], big: true, text: `${teamName(cand.side)} ${nm(cand)}의 백도어!` })
         takeTower(cand.side, l, now + 8, cand)
-        if (!winner) tryNexus(cand.side, now + 12, 4)
+        if (!winner) tryNexus(cand.side, now + 12, 5 - dAlive.length)
       } else if (dAlive.length >= 2) {
         const guards = [...dAlive].sort(() => rng.next() - 0.5).slice(0, 2)
         const pos = towerPos(def, l, Math.min(2, towerDown[def][laneIdx(l)]))
@@ -718,16 +724,18 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
     if (aA.length < 2) return
     const l = bestLane(att)
     const defenders = alive(other(att), now)
-    if (defenders.length >= 4 && rng.chance(0.55)) return // enemy was set up to defend
+    if (defenders.length >= 4 && rng.chance(0.9)) return // enemy was set up to defend
+    const tier = towerDown[other(att)][laneIdx(l)]
+    if ((tier >= 1 && now < 900) || (tier >= 2 && now < 1140)) return // inner towers do not fall to wave pressure early
     takeTower(att, l, now + 4, rng.pick(aA))
-    if (!winner) tryNexus(att, now + 8, 5 - defenders.length)
+    if (!winner && defenders.length <= 2) tryNexus(att, now + 8, 5 - defenders.length)
   }
 
   function siege(now: number) {
     // The side with the stronger current state (and any buff) pushes into the enemy's base.
     const sB = side$('blue').reduce((a, p) => a + strength(p, now, 'fight'), 0) * buff('blue', now)
     const sR = side$('red').reduce((a, p) => a + strength(p, now, 'fight'), 0) * buff('red', now)
-    const att: Side = rng.chance(1 / (1 + Math.exp(-4 * Math.log(sB / sR)))) ? 'blue' : 'red'
+    const att: Side = rng.chance(1 / (1 + Math.exp(-6 * Math.log(sB / sR)))) ? 'blue' : 'red'
     const aA = alive(att, now), aD = alive(other(att), now)
     if (aA.length < 3) return
     const l = bestLane(att)
@@ -738,7 +746,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       if (f && f.winner === att) convert(att, f, l, now + 10)
     } else {
       takeTower(att, l, now + 6, rng.pick(aA))
-      if (!winner) tryNexus(att, now + 8, 5 - aD.length)
+      if (!winner && aD.length <= 2) tryNexus(att, now + 8, 5 - aD.length)
     }
   }
 
