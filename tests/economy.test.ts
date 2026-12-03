@@ -68,12 +68,12 @@ describe('condition', () => {
     const fresh = { ...all(60), ...t1, ...gen }
     const swapped = { ...all(60), ...Object.fromEntries(roster('T1').map((p) => [p.id, 15])), ...Object.fromEntries(roster('GEN').map((p) => [p.id, 100])) }
     let a = 0, b = 0
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 120; i++) {
       a += playGame('T1', 'GEN', 3000 + i, { condition: fresh }).winner === 'blue' ? 1 : 0
       b += playGame('T1', 'GEN', 3000 + i, { condition: swapped }).winner === 'blue' ? 1 : 0
     }
-    expect(a).toBeGreaterThan(b + 4)
-  }, 120000)
+    expect(a).toBeGreaterThan(b + 10)
+  }, 300000)
 
   it('games tire players, rest restores them, results move morale', () => {
     const g = playGame('T1', 'GEN', 77)

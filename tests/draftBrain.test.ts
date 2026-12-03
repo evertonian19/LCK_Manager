@@ -92,3 +92,33 @@ describe('pro-style drafting', () => {
     expect((performance.now() - t0) / 20).toBeLessThan(25)
   })
 })
+
+describe('AI bans vary and fit the team', () => {
+  const bansOf = (a: string, b: string, seed: number) => {
+    const rng = new Rng(seed)
+    let d = newDraft()
+    while (!isDone(d)) {
+      const side = DRAFT_ORDER[d.step].side
+      d = applyAction(d, aiChoose({ d, side, patch: PATCHES[0], rng, mine: roster(side === 'blue' ? a : b), theirs: roster(side === 'blue' ? b : a) }))
+    }
+    return [...d.bans.blue, ...d.bans.red].filter(Boolean)
+  }
+  it('the same matchup does not repeat the same bans', () => {
+    const sets = Array.from({ length: 16 }, (_, i) => bansOf('T1', 'GEN', 500 + i * 37))
+    let ov = 0, n = 0
+    for (let i = 0; i < sets.length; i++) for (let j = i + 1; j < sets.length; j++) { const sj = new Set(sets[j]); ov += sets[i].filter((x) => sj.has(x)).length; n++ }
+    expect(ov / n).toBeLessThan(4.6) // was about 5.9 of 10 before bans were sampled per plan
+    const freq = new Map<string, number>()
+    sets.flat().forEach((x) => freq.set(x, (freq.get(x) ?? 0) + 1))
+    expect(new Set(sets.flatMap((s) => s.slice(0, 6))).size).toBeGreaterThanOrEqual(20)
+  })
+  it('different opponents lead to different bans', () => {
+    const top = (b: string) => {
+      const freq = new Map<string, number>()
+      for (let i = 0; i < 12; i++) bansOf('T1', b, 900 + i * 41).slice(0, 6).forEach((x) => freq.set(x, (freq.get(x) ?? 0) + 1))
+      return new Set([...freq].sort((x, y) => y[1] - x[1]).slice(0, 8).map(([k]) => k))
+    }
+    const a = top('GEN'), b = top('BNK')
+    expect([...a].filter((x) => b.has(x)).length).toBeLessThan(8)
+  })
+})

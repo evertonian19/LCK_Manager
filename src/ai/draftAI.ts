@@ -1,7 +1,7 @@
 import { CHAMPIONS, CHAMP_BY_ID } from '../data'
 import { analyzeComp, typeMatchup } from '../engine/compAnalysis'
 import { currentStep, slotPlayers, unavailable, type DraftState, type StepKind } from '../engine/draft'
-import { compNeeds, flex, lanePool, laneEdge, presence, roleProb, synergy } from './draftBrain'
+import { banRate, compNeeds, flex, lanePool, laneEdge, presence, roleProb, synergy } from './draftBrain'
 import { TIER_SCORE, metaFit, tierOf } from '../engine/meta'
 import type { Rng } from '../engine/rng'
 import type { Patch, Player, Pos, Side } from '../types'
@@ -54,6 +54,15 @@ export function banChoice({ d, side, patch, rng, mine, theirs }: Omit<AiCtx, 'ki
   const relevant = pool.filter((c) => theirOpen.some((p) => canPlay(c.id, p)))
   if (relevant.length) pool = relevant // never spend a ban on a champion only their filled roles could play
 
+  // this ban's plan: one emphasis (the others still count a little) so the same matchup does not repeat itself and teams ban what suits them
+  const emph = rng.int(0, 3)
+  const W = [0, 1, 2, 3].map((k) => (k === emph ? 1.6 : 0.5) * rng.range(0.8, 1.2)) // star, meta, flex, protect
+  const sigOf = (p: Player) => Object.entries(p.pool).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id]) => id)
+  const theirSig = new Map<string, number>() // champion -> how central it is to an enemy player's pool (best player's mastery advantage)
+  for (const p of theirOpen) sigOf(p).forEach((id, k) => theirSig.set(id, Math.max(theirSig.get(id) ?? 0, ((p.pool[id] ?? 0) / 100) * (1 - 0.15 * k) * (0.7 + p.overall / 300))))
+  const mySig = mine.flatMap((p) => sigOf(p).map((id) => ({ id, role: p.role })))
+  const T = late ? 0.35 : 0.55
+
   const scored = pool.map((c) => {
     // how well the enemy's open players can use it (only roles it can actually be played in)
     const usable = theirOpen.filter((p) => canPlay(c.id, p))
@@ -61,8 +70,13 @@ export function banChoice({ d, side, patch, rng, mine, theirs }: Omit<AiCtx, 'ki
     // in the late phase the thinner a role's pool is, the more a ban there hurts
     const scarcity = late && usable.length ? 1 + 0.3 * (1 - Math.min(1, theirOpen.length / 3)) : 1
     const own = Math.max(0, ...myOpen.filter((p) => canPlay(c.id, p)).map((p) => fit(c.id, p)))
-    let s = TIER_SCORE[tierOf(patch, c.id)] * (late ? 0.4 : 0.6) + enemyUse * 3.2 * scarcity - own * 0.8
-    s += presence(c.id) * (late ? 0.8 : 2.2) // what pro teams actually contest
+    let s = TIER_SCORE[tierOf(patch, c.id)] * (late ? 0.4 : 0.5) + enemyUse * 2.4 * scarcity - own * 0.8
+    s += presence(c.id) * (late ? 0.8 : 1.0) * W[1] + banRate(c.id) * (late ? 1 : 2.5) * W[1] // what pro teams actually contest
+    if (!late) {
+      s += (theirSig.get(c.id) ?? 0) * 3 * W[0] // the enemy's signature picks
+      s += flex(c.id) * 1.4 * W[2] // flex picks hide the enemy's lanes
+      for (const m of mySig) if (m.id !== c.id) s += Math.max(0, laneEdge(c.id, m.id, m.role)) * 8 * W[3] // answers to our own signature picks
+    }
     if (late && usable.length) {
       // ban the answer to our laners and the partner that completes their duos (they have Xayah -> Rakan)
       myWho.forEach((p, i) => { if (theirOpen.some((q) => q.role === p.role)) s += Math.max(0, laneEdge(c.id, myPicks[i], p.role)) * 10 })
@@ -73,7 +87,7 @@ export function banChoice({ d, side, patch, rng, mine, theirs }: Omit<AiCtx, 'ki
       s += (withC.dmgBalance - theirComp.dmgBalance) * 1.2 // completes their damage mix
       if (myComp) s += typeMatchup(withC.type, myComp.type) * 4 // makes their comp counter ours
     }
-    return { id: c.id, s: s + rng.range(0, 0.6) }
+    return { id: c.id, s: s + T * -Math.log(-Math.log(Math.max(1e-9, rng.next()))) } // Gumbel noise = sampling from a softmax
   })
   return scored.sort((a, b) => b.s - a.s)[0].id
 }
