@@ -17,7 +17,8 @@
     "verify-data": "tsx scripts/data/verify.ts",
     "sync-staff": "tsx scripts/data/staff.ts",
     "sync-intl": "tsx scripts/data/intl.ts",
-    "sync-draft": "tsx scripts/data/draft-stats.ts",
+    "sync-draft": "tsx scripts/data/draft-stats.ts && tsx scripts/data/positions.ts",
+    "sync-positions": "tsx scripts/data/positions.ts",
     "audit-ratings": "tsx scripts/data/audit.ts",
     "fetch-audio": "tsx scripts/fetch-audio.ts",
     "sync-builds": "tsx scripts/data/item-builds.ts"
