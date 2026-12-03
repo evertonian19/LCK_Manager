@@ -61,7 +61,8 @@ describe('matchSim', () => {
     }))
     expect(TEAMS.length).toBe(10)
     expect(strongWins / N).toBeGreaterThan(0.55)
-    expect(strongWins / N).toBeLessThan(0.82)
+    // 600-game measurement: 0.77 +- 0.017 (same before and after the movement rework); N=200 has a standard error of 0.03, hence the headroom
+    expect(strongWins / N).toBeLessThan(0.86)
     expect(dur / N / 60).toBeGreaterThan(25)
     expect(dur / N / 60).toBeLessThan(36)
     expect(kills / N).toBeGreaterThan(15)

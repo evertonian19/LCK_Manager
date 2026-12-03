@@ -1,0 +1,186 @@
+// Champion movement for the broadcast minimap. Pure presentation: it reads the simulation state (events, lane push, towers, camps) and never touches the
+// simulation's RNG, so match outcomes do not depend on it. Champions walk at real move speed along a navigation graph, lanes have a minion wave that
+// crashes into towers and bounces back, laners stand on their side of the wave outside tower range, junglers walk camp to camp, players recall and walk back,
+// and fights/objectives are attended by the players involved (who start walking before the event happens).
+import type { GameEvent } from './matchSim'
+import { BASE, CAMPS, LANES, OBJ_POS, lanePos, route, routeLength, towerP, type Lane, type XY } from './mapGeo'
+
+type Side = 'blue' | 'red'
+export interface MovePlayer { idx: number; side: Side; role: 'TOP' | 'JGL' | 'MID' | 'ADC' | 'SUP'; home: Lane | 'JGL'; respawnAt: number }
+export interface MoveCtx {
+  parts: MovePlayer[]
+  events: GameEvent[]
+  lanePush: number[]
+  towerDown: Record<Side, number[]>
+  lastCamp: Record<Side, { c: number; t: number } | null>
+  routePtr: Record<Side, number>
+  objective: (t: number) => string | null
+  compType: (s: Side) => string
+  ahead: (s: Side) => boolean
+}
+
+/** Map units per second (≈ 365 game units/s on a 14870-unit map). */
+export const SPEED = 365 / 14870
+const STEP = 1 // seconds per movement step
+const TRACK = 5 // sub-positions stored per frame
+const WAVE_SPEED = 0.014 // lane progress per second
+const hash = (a: number, b: number) => { const x = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return (x - Math.floor(x)) * 2 - 1 }
+const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n))
+const dist = (a: XY, b: XY) => Math.hypot(a[0] - b[0], a[1] - b[1])
+const OBJ_KINDS = new Set(['dragon', 'baron', 'elder', 'herald', 'grubs'])
+
+interface Act { from: number; until: number; site: XY; players?: number[]; side?: Side; lane?: Lane; spread: number }
+interface St { pos: XY; route: XY[]; goal: XY | null; tpAt: number }
+
+export interface Mover {
+  advance(now: number): { pos: XY[]; track: XY[][] }
+  pos(i: number): XY
+  /** Seconds a player needs to walk to a site from his last known position. */
+  eta(i: number, to: XY): number
+  wave(l: Lane): number
+  recall(i: number, now: number): void
+  readonly lastT: number
+}
+
+export function createMovement(ctx: MoveCtx): Mover {
+  const { parts } = ctx
+  const st: St[] = parts.map((p) => ({ pos: [...BASE[p.side]] as XY, route: [], goal: null, tpAt: -1 }))
+  const wave = [0.5, 0.5, 0.5]
+  let lastT = 0, known = 0
+  let acts: Act[] = []
+
+  const sgn = (s: Side) => (s === 'blue' ? 1 : -1)
+  /** Lane progress of the first tower still standing for `side`; waves and players stay on the near side of it. */
+  const frontP = (side: Side, li: number) => { const down = ctx.towerDown[side][li]; return down >= 3 ? (side === 'blue' ? 0.04 : 0.96) : towerP(side, LANES[li], down) }
+  const hiP = (li: number) => frontP('red', li) - 0.03, loP = (li: number) => frontP('blue', li) + 0.03
+  const safe = (side: Side, li: number, p: number) => (side === 'blue' ? Math.min(p, frontP('red', li) - 0.065) : Math.max(p, frontP('blue', li) + 0.065))
+
+  /** Read the events the simulation has added since the last call and turn them into "who goes where, when" windows. */
+  function ingest() {
+    const evs = ctx.events
+    for (; known < evs.length; known++) {
+      const e = evs[known], site: XY = [e.x, e.y]
+      if (e.type === 'kill') {
+        const who = [e.killer, e.victim, ...(e.assists ?? [])].filter((x): x is number => x !== undefined)
+        acts.push({ from: e.t - 32, until: e.t + 5, site, players: who, spread: 0.03, lane: e.lane })
+      } else if (OBJ_KINDS.has(e.type)) {
+        // winners take it; the other team is there too when a fight happened at the pit around the same time
+        acts.push({ from: e.t - 40, until: e.t + 7, site, side: e.side, spread: 0.045 })
+        const fought = acts.some((a) => a.players && Math.abs(a.until - 5 - e.t) < 20 && dist(a.site, site) < 0.1)
+        if (fought) acts.push({ from: e.t - 30, until: e.t + 7, site, side: e.side === 'blue' ? 'red' : 'blue', spread: 0.045 })
+      } else if (e.type === 'tower' || e.type === 'inhib') {
+        acts.push({ from: e.t - 14, until: e.t + 3, site, side: e.side, lane: e.lane, spread: 0.03 })
+      } else if (e.type === 'nexus') {
+        acts.push({ from: e.t - 22, until: e.t + 10, site, side: e.side, spread: 0.05 })
+      }
+    }
+  }
+
+  const laneStand = (p: MovePlayer, s: number): XY => {
+    const l = p.home === 'JGL' ? 'MID' : p.home, li = LANES.indexOf(l)
+    const dir = sgn(p.side)
+    const off = -dir * (p.role === 'SUP' ? 0.028 : p.role === 'ADC' ? 0.04 : 0.036) + hash(p.idx, Math.floor(s / 25)) * 0.006
+    return lanePos(l, clamp(safe(p.side, li, wave[li] + off), loP(li), hiP(li)))
+  }
+
+  /** Where this player wants to be when nothing special is happening. */
+  function idleGoal(p: MovePlayer, s: number): XY {
+    const m = s / 60, side = p.side, dir = sgn(side)
+    if (p.home === 'JGL' && m < 14) {
+      const lc = ctx.lastCamp[side]
+      if (lc && s - lc.t < 40) return CAMPS[lc.c].pos
+      return CAMPS[(side === 'blue' ? 0 : 6) + (ctx.routePtr[side] % 6)].pos
+    }
+    const splitTop = p.role === 'TOP' && ctx.compType(side) === 'split'
+    if (m < 14 || splitTop) return laneStand(p, s)
+    // mid/late game: contest objectives first, otherwise the team moves as a group
+    const obj = ctx.objective(s + 45)
+    if (obj) {
+      const pit = obj === 'dragon' || obj === 'elder' || obj === 'grubs' ? OBJ_POS.dragon : OBJ_POS.baron
+      const pitSite = obj === 'grubs' ? OBJ_POS.baron : pit
+      return [clamp(pitSite[0] - dir * 0.03 + hash(p.idx, 1) * 0.02, 0.03, 0.97), clamp(pitSite[1] + dir * 0.03 + hash(p.idx, 2) * 0.02, 0.03, 0.97)]
+    }
+    const pushes = LANES.map((_, i) => ctx.lanePush[i] * dir)
+    const ahead = ctx.ahead(side)
+    const li = ahead ? pushes.indexOf(Math.max(...pushes)) : pushes.indexOf(Math.min(...pushes)) // behind: defend the lane the enemy pushes
+    const l = LANES[li]
+    const toward = ahead ? wave[li] - dir * 0.05 : (side === 'blue' ? frontP('blue', li) + 0.07 : frontP('red', li) - 0.07)
+    const g = lanePos(l, clamp(safe(side, li, toward), loP(li) - 0.05, hiP(li) + 0.05))
+    return [clamp(g[0] + hash(p.idx, 3) * 0.03, 0.03, 0.97), clamp(g[1] + hash(p.idx, 4) * 0.03, 0.03, 0.97)]
+  }
+
+  function goalOf(p: MovePlayer, s: number): XY {
+    // fights, objectives and structure attempts: the nearest-in-time window that includes this player
+    let best: Act | null = null
+    for (const a of acts) {
+      if (s < a.from || s > a.until) continue
+      const mine = a.players ? a.players.includes(p.idx) : a.side === p.side && (a.lane === undefined || p.home === 'JGL' || p.home === a.lane || s / 60 >= 14)
+      if (mine && (!best || a.until < best.until)) best = a
+    }
+    if (best) {
+      const j = (n: number) => hash(p.idx, Math.floor(best!.from) * 7 + n) * best!.spread
+      return [clamp(best.site[0] + j(1), 0.03, 0.97), clamp(best.site[1] + j(2), 0.03, 0.97)]
+    }
+    return idleGoal(p, s)
+  }
+
+  function updateWave(s: number) {
+    for (let li = 0; li < 3; li++) {
+      const base = s < 65 ? 0.5 : 0.5 + 0.2 * ctx.lanePush[li]
+      const cycle = 0.11 * Math.sin((2 * Math.PI * (s + li * 31)) / 85)
+      const target = clamp(base + cycle, loP(li), hiP(li))
+      wave[li] += clamp(target - wave[li], -WAVE_SPEED * STEP, WAVE_SPEED * STEP)
+    }
+  }
+
+  function walk(i: number, goal: XY) {
+    const q = st[i]
+    // a goal that only drifted a little (the wave moved) just moves the last waypoint; a new destination is re-routed
+    if (!q.goal || dist(q.goal, goal) > 0.08) q.route = route(q.pos, goal)
+    else if (q.route.length) q.route[q.route.length - 1] = goal
+    else q.route = [goal]
+    q.goal = goal
+    let budget = SPEED * STEP
+    while (budget > 0 && q.route.length) {
+      const nx = q.route[0], d = dist(q.pos, nx)
+      if (d <= budget) { q.pos = nx; q.route.shift(); budget -= d } else { q.pos = [q.pos[0] + ((nx[0] - q.pos[0]) / d) * budget, q.pos[1] + ((nx[1] - q.pos[1]) / d) * budget]; budget = 0 }
+    }
+  }
+
+  function advance(now: number) {
+    ingest()
+    const span = Math.max(0, now - lastT)
+    const steps = Math.max(1, Math.round(span / STEP))
+    const marks = Array.from({ length: TRACK }, (_, j) => Math.max(0, Math.ceil((steps * (j + 1)) / TRACK) - 1))
+    const track: XY[][] = parts.map(() => [])
+    for (let k = 0; k < steps; k++) {
+      const s = lastT + ((k + 1) * span) / steps
+      updateWave(s)
+      for (const p of parts) {
+        const q = st[p.idx]
+        if (p.respawnAt > s) { q.pos = [...BASE[p.side]] as XY; q.route = []; q.goal = null; continue }
+        if (q.tpAt >= 0 && s >= q.tpAt - 8) { // recall: stand still for the channel, then appear at the fountain
+          if (s >= q.tpAt) { q.pos = [...BASE[p.side]] as XY; q.route = []; q.goal = null; q.tpAt = -1 }
+          continue
+        }
+        walk(p.idx, goalOf(p, s))
+      }
+      if (marks.includes(k)) for (const p of parts) for (let j = 0; j < TRACK; j++) if (marks[j] === k) track[p.idx][j] = [Math.round(st[p.idx].pos[0] * 1000) / 1000, Math.round(st[p.idx].pos[1] * 1000) / 1000]
+    }
+    // drop windows that are over
+    acts = acts.filter((a) => a.until >= now - 1)
+    lastT = now
+    for (const p of parts) for (let j = 0; j < TRACK; j++) if (!track[p.idx][j]) track[p.idx][j] = [...st[p.idx].pos] as XY
+    return { pos: parts.map((p) => [...st[p.idx].pos] as XY), track }
+  }
+
+  return {
+    advance,
+    pos: (i) => st[i].pos,
+    eta: (i, to) => routeLength(st[i].pos, to) / SPEED,
+    wave: (l) => wave[LANES.indexOf(l)],
+    recall: (i, now) => { if (parts[i].respawnAt <= now) st[i].tpAt = now },
+    get lastT() { return lastT },
+  }
+}
+

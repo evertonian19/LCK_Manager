@@ -189,6 +189,12 @@ export function Minimap({ result, timeRef, size = 640 }: { result: MatchResult; 
       if (t < lastT - 0.5 || t - lastT > 15) trail.forEach((tr) => (tr.length = 0))
       lastT = t
       const cur: XY[] = result.parts.map((_, i) => {
+        // walk through the simulation's sub-positions (recall, lane walks, camp routes) instead of cutting straight across the map
+        const tr = f1.track?.[i]
+        if (tr?.length) {
+          const pts = [f0.pos[i], ...tr], x = k * (pts.length - 1), j = Math.min(pts.length - 2, Math.floor(x)), fr = x - j
+          return [pts[j][0] + (pts[j + 1][0] - pts[j][0]) * fr, pts[j][1] + (pts[j + 1][1] - pts[j][1]) * fr] as XY
+        }
         const a = f0.pos[i], b = f1.pos[i]
         return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k] as XY
       })

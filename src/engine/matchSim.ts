@@ -4,6 +4,7 @@ import { ROLES } from '../types'
 import { laneEdge, synergy } from '../ai/draftBrain'
 import { analyzeComp, typeMatchup, type CompProfile } from './compAnalysis'
 import { BASE, CAMPS, CAMP_FIRST, CAMP_RESPAWN, LANES, OBJ_POS, lanePos, towerPos, type Lane, type XY } from './mapGeo'
+import { createMovement } from './movement'
 import { altBuildFor, buildFor, isCore, itemName, purchases } from './items'
 import { eccentricityOf } from './rookies'
 import { DEFAULT_SPELLS, pickAltSpells, spellText, type SpellPair } from './spells'
@@ -35,6 +36,8 @@ export interface GameEvent {
 export interface Frame {
   t: number
   pos: XY[]; alive: boolean[]
+  /** Where each player was at t-8, t-6, t-4, t-2 and t (the minimap walks through these between two frames). */
+  track?: XY[][]
   gold: number[]; level: number[]; kills: number[]; deaths: number[]; assists: number[]; cs: number[]; dmg: number[]
   teamGold: [number, number]; teamKills: [number, number]
   towers: [number, number]        // towers destroyed BY each side [blue, red]
@@ -548,7 +551,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       p.gold += (m >= 1.83 ? 20.4 : 0) + csGain * 21 + (p.role === 'SUP' && m >= 3 ? 8 : 0) + ROLE_AMBIENT[p.role]
       if (m >= 1.4) p.xp += 96 * (p.role === 'SUP' ? 0.82 : p.role === 'JGL' ? 0.95 : 1)
       p.vision += ROLE_VISION[p.role] * (0.85 + 0.15 * p.macroSkill) * (m > 5 ? 1.15 : 0.8)
-      if (now >= p.nextBack) { shop(p, now); p.nextBack = now + rng.range(150, 270) }
+      if (now >= p.nextBack) { shop(p, now); mover.recall(p.idx, now); p.nextBack = now + rng.range(150, 270) }
     }
     clearCamps(now)
 
@@ -597,7 +600,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       const pAct = 0.2 + Math.abs(adv) * 1.2 + (blue.concat(red).reduce((a, p) => a + p.aggression, 0) / (blue.length + red.length)) / 300
       if (!rng.chance(pAct)) return
       const bs = l === 'BOT' ? blue : [rng.pick(blue)], rs = l === 'BOT' ? red : [rng.pick(red)]
-      const pos = lanePos(l, 0.5 + 0.2 * lanePush[laneIdx(l)])
+      const pos = lanePos(l, mover.wave(l))
       const f = resolveFight(bs, rs, 'skirmish', pos, now, l)
       if (f && m > 8 && f.deathsL.length && rng.chance(0.15)) takeTower(f.winner, l, now + 6)
       return
@@ -616,11 +619,15 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       const att = [g, ...mine.slice(0, 2)].filter((p, i, a) => a.indexOf(p) === i)
       const jDef = (g.side === 'blue' ? jr : jb)
       const def = jDef && rng.chance(0.25) ? [...theirs, jDef] : theirs
-      const pos = lanePos(l, 0.5 + 0.2 * lanePush[laneIdx(l)])
+      const pos = lanePos(l, mover.wave(l))
+      // the jungler has to be able to walk there: too far away and there is no gank
+      const ready = mover.lastT + mover.eta(g.idx, pos)
+      if (ready > now + 25) return
+      const when = Math.max(now, ready - 2)
       // lane already shoved into the victim's tower: it is a dive
       const dive = m > 5 && (g.side === 'blue' ? lanePush[laneIdx(l)] > 0.35 : lanePush[laneIdx(l)] < -0.35)
-      const f = resolveFight(g.side === 'blue' ? att : def, g.side === 'blue' ? def : att, 'gank', pos, now, l, dive ? 'dive' : undefined)
-      if (f && f.winner === g.side && m > 8 && rng.chance(0.15)) takeTower(g.side, l, now + 6, g)
+      const f = resolveFight(g.side === 'blue' ? att : def, g.side === 'blue' ? def : att, 'gank', pos, when, l, dive ? 'dive' : undefined)
+      if (f && f.winner === g.side && m > 8 && rng.chance(0.15)) takeTower(g.side, l, when + 6, g)
       return
     }
     if (kind === 'skirmish') {
@@ -628,10 +635,14 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       const aB = alive('blue', now), aR = alive('red', now)
       if (aB.length < 2 || aR.length < 2) return
       const l = rng.pick(LANES)
-      const site = l === 'MID' ? [0.5, 0.5] as XY : l === 'TOP' ? [0.3, 0.3] as XY : [0.7, 0.7] as XY
-      const sel = (a: P[]) => [...a].sort(() => rng.next() - 0.5).slice(0, Math.min(n, a.length))
-      const f = resolveFight(sel(aB), sel(aR), 'skirmish', jitter(site, 0.05), now, l)
-      if (f && f.deathsL.length >= 2) convert(f.winner, f, l, now + 8)
+      const site = lanePos(l, mover.wave(l))
+      const sel = (a: P[]) => [...a].sort((x, y) => mover.eta(x.idx, site) - mover.eta(y.idx, site)).slice(0, Math.min(n, a.length))
+      const sb = sel(aB), sr = sel(aR)
+      const ready = mover.lastT + Math.max(...[...sb, ...sr].map((p) => mover.eta(p.idx, site)))
+      if (ready > now + 30) return
+      const when = Math.max(now, ready - 2)
+      const f = resolveFight(sb, sr, 'skirmish', jitter(site, 0.02), when, l)
+      if (f && f.deathsL.length >= 2) convert(f.winner, f, l, when + 8)
       return
     }
     if (kind === 'fight') {
@@ -639,9 +650,14 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       if (aB.length < 3 || aR.length < 3) return
       const obj = objectiveAvailable(now)
       const l = bestLane(rng.chance(0.5) ? 'blue' : 'red')
-      const site = obj ? (obj === 'dragon' || obj === 'elder' ? OBJ_POS.dragon : OBJ_POS.baron) : lanePos(l, 0.5 + 0.22 * lanePush[laneIdx(l)])
-      const f = resolveFight(aB, aR, 'teamfight', jitter(site, 0.04), now, l)
-      if (f) convert(f.winner, f, l, now + 10)
+      const site = obj ? (obj === 'dragon' || obj === 'elder' ? OBJ_POS.dragon : OBJ_POS.baron) : lanePos(l, mover.wave(l))
+      const reach = (ps: P[]) => ps.filter((p) => mover.eta(p.idx, site) <= 32)
+      const rb = reach(aB), rr = reach(aR)
+      if (rb.length < 3 || rr.length < 3) return
+      const ready = mover.lastT + Math.max(...[...rb, ...rr].map((p) => mover.eta(p.idx, site)))
+      const when = Math.max(now, ready - 3)
+      const f = resolveFight(rb, rr, 'teamfight', jitter(site, 0.02), when, l)
+      if (f) convert(f.winner, f, l, when + 10)
       return
     }
     if (kind === 'split') {
@@ -726,52 +742,21 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
     }
   }
 
-  // ---- positions for a frame ----
-  function placeFrame(now: number): XY[] {
-    const out: XY[] = []
-    const recent = events.filter((e) => e.t >= now - 12 && e.t <= now + 2 && e.type !== 'tower' && e.type !== 'item' && e.type !== 'quirk')
-    const fightSite = recent.length ? ([recent[recent.length - 1].x, recent[recent.length - 1].y] as XY) : null
-    for (const p of parts) {
-      const isAlive = p.respawnAt <= now
-      if (!isAlive) { out.push([...BASE[p.side]] as XY); continue }
-      const m = now / 60
-      const li = p.home === 'JGL' ? 1 : laneIdx(p.home)
-      let xy: XY
-      const sgn = p.side === 'blue' ? -1 : 1
-      const base = clamp(0.5 + 0.22 * lanePush[li], 0.2, 0.8)
-      if (now < 75) {
-        const target = p.home === 'JGL' ? CAMPS[p.side === 'blue' ? 0 : 6].pos : lanePos(p.home, p.side === 'blue' ? 0.3 : 0.7)
-        const f = now / 75
-        xy = [BASE[p.side][0] + (target[0] - BASE[p.side][0]) * f, BASE[p.side][1] + (target[1] - BASE[p.side][1]) * f]
-      } else if (fightSite && (recent.some((e) => e.killer === p.idx || e.victim === p.idx || e.assists?.includes(p.idx)) || (m > 12 && rng.chance(0.7)))) {
-        xy = jitter(fightSite, 0.035)
-      } else if (p.home === 'JGL' && m < 14) {
-        // stands at the camp he cleared last (waiting for the next respawn: between top and mid of his jungle)
-        const lc = lastCamp[p.side]
-        xy = lc && now - lc.t < 45 ? CAMPS[lc.c].pos : CAMPS[(p.side === 'blue' ? 0 : 6) + 2].pos
-      } else if (m < 14 || (p.role === 'TOP' && comp[p.side].type === 'split')) {
-        const lane = p.home === 'JGL' ? 'MID' : p.home
-        xy = lanePos(lane, clamp(base + sgn * 0.03 + (p.role === 'SUP' ? sgn * 0.01 : 0), 0.05, 0.95))
-      } else {
-        const obj = objectiveAvailable(now + 20)
-        if (obj) xy = (obj === 'dragon' || obj === 'elder' ? OBJ_POS.dragon : OBJ_POS.baron)
-        else {
-          const l = bestLane(p.side)
-          xy = lanePos(l, clamp(0.5 + 0.2 * lanePush[laneIdx(l)] + sgn * 0.04, 0.1, 0.9))
-        }
-        xy = jitter(xy, 0.05)
-      }
-      out.push(jitter(xy, 0.006))
-    }
-    return out
-  }
+  // ---- positions for a frame: walking champions (see movement.ts), presentation only ----
+  const mover = createMovement({
+    parts, events, lanePush, towerDown, lastCamp, routePtr,
+    objective: (at) => objectiveAvailable(at),
+    compType: (sd) => comp[sd].type,
+    ahead: (sd) => teamGold(sd) >= teamGold(other(sd)) * 0.98,
+  })
 
   function snapshot(now: number) {
-    const pos = placeFrame(now)
+    const mv = mover.advance(now)
+    const pos = mv.pos
     parts.forEach((p, i) => (p.pos = pos[i]))
     frames.push({
       t: now,
-      pos: pos.map((p) => [...p] as XY), alive: parts.map((p) => p.respawnAt <= now),
+      pos: pos.map((p) => [...p] as XY), track: mv.track, alive: parts.map((p) => p.respawnAt <= now),
       gold: parts.map((p) => Math.round(p.gold)), level: parts.map(level), kills: parts.map((p) => p.kills),
       deaths: parts.map((p) => p.deaths), assists: parts.map((p) => p.assists), cs: parts.map((p) => Math.round(p.cs)),
       dmg: parts.map((p) => Math.round(p.dmgDealt)),
