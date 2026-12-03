@@ -2,10 +2,14 @@ import { PLAYER_BY_ID } from '../data'
 import { condOf, type CondMap } from './condition'
 import type { Coach } from '../types'
 import type { PartResult } from './matchSim'
+import { personalityOf } from './psyche'
 import type { Rng } from './rng'
 
-export type Tone = 'praise' | 'calm' | 'motivate' | 'criticize'
-export type PickKind = 'praise' | 'criticize' | 'lane' | 'objective'
+export type Tone = 'praise' | 'calm' | 'motivate' | 'criticize' | 'angry' | 'expect'
+export type PickKind = 'praise' | 'criticize' | 'angry' | 'trust' | 'lane' | 'objective'
+/** How a player took the words: the FM-style "it depends on the person" outcome. */
+export type ReactionKind = 'spur' | 'accept' | 'crush' | 'backlash' | 'complacent' | 'pressure' | 'none'
+export const REACTION_LABEL: Record<ReactionKind, string> = { spur: '자극받음', accept: '수긍', crush: '기죽음', backlash: '반발', complacent: '안일해짐', pressure: '부담', none: '' }
 export interface Pick { playerId: string; kind: PickKind }
 export interface TalkInput {
   parts: PartResult[]          // the manager's five from the game that just ended
@@ -16,18 +20,22 @@ export interface TalkInput {
   coach?: Coach
   cond?: CondMap
 }
-export interface Reaction { playerId: string; ign: string; text: string; mood: 'up' | 'neutral' | 'down'; dMorale: number; dValue: number }
+export interface Reaction { playerId: string; ign: string; text: string; mood: 'up' | 'neutral' | 'down'; dMorale: number; dValue: number; kind: ReactionKind }
 export interface TalkOutcome { reactions: Reaction[]; focus: Record<string, 'lane' | 'objective'>; summary: string }
 
 export const TONES: { id: Tone; label: string; desc: string }[] = [
   { id: 'praise', label: '칭찬', desc: '잘한 점을 짚어 자신감을 심어준다. 졌을 땐 효과가 작다.' },
   { id: 'calm', label: '진정', desc: '차분히 정리한다. 패배 후 피로와 동요를 가라앉힌다.' },
   { id: 'motivate', label: '격려', desc: '반전을 이야기하며 의욕을 끌어올린다. 멘탈 높은 선수에게 잘 먹힌다.' },
-  { id: 'criticize', label: '질책', desc: '실수를 정면으로 지적한다. 멘탈이 약하거나 잘한 선수에겐 역효과.' },
+  { id: 'criticize', label: '질책', desc: '실수를 정면으로 지적한다. 자극받는 선수도, 기죽거나 반발하는 선수도 있다.' },
+  { id: 'angry', label: '분노', desc: '테이블을 내려치며 화를 낸다. 효과는 크지만 기죽거나 반발할 위험도 크다.' },
+  { id: 'expect', label: '기대 표명', desc: '"이길 거라 믿는다" 승부욕 있는 선수는 올라가지만 부담을 느끼는 선수도 있다.' },
 ]
 export const PICKS: { id: PickKind; label: string; desc: string }[] = [
   { id: 'praise', label: '칭찬', desc: '이 선수만 따로 칭찬' },
   { id: 'criticize', label: '질책', desc: '이 선수의 플레이를 지적' },
+  { id: 'angry', label: '분노', desc: '이 선수에게 크게 화를 낸다 (고위험)' },
+  { id: 'trust', label: '신뢰 표현', desc: '"너를 믿는다" 위축·불만 상태에 효과적' },
   { id: 'lane', label: '라인전 집중', desc: '다음 세트 라인전 +5%' },
   { id: 'objective', label: '오브젝트 우선', desc: '다음 세트 운영·오브젝트 판단 +6%, 라인전 -2%' },
 ]
@@ -37,8 +45,10 @@ const BASE: Record<Tone, { w: number; l: number; value: number }> = {
   calm: { w: 0.1, l: 0.5, value: 4 },
   motivate: { w: 0.3, l: 0.6, value: 0 },
   criticize: { w: -0.6, l: 0.1, value: 0 },
+  angry: { w: -0.8, l: -0.3, value: 0 },
+  expect: { w: 0.5, l: 0.2, value: 0 },
 }
-const MENTAL_K: Record<Tone, number> = { praise: 0.3, calm: 0.2, motivate: 1.0, criticize: 1.2 }
+const MENTAL_K: Record<Tone, number> = { praise: 0.3, calm: 0.2, motivate: 1.0, criticize: 1.2, angry: 1.2, expect: 0.6 }
 
 const LINES = {
   up: ['네, 다음 세트는 제대로 보여드리겠습니다.', '좋아요! 흐름 가져옵시다.', '믿어주셔서 감사합니다. 해보겠습니다!', '다들 힘내자. 아직 충분히 이길 수 있어.'],
@@ -48,10 +58,21 @@ const LINES = {
 const PICK_LINES: Record<PickKind, { up: string[]; down: string[] }> = {
   praise: { up: ['감독님 말씀 들으니 자신감이 생겨요.', '더 잘해서 보답할게요.'], down: ['…칭찬은 감사한데, 제 플레이엔 만족이 안 돼요.'] },
   criticize: { up: ['맞는 말씀이에요. 더 집중하겠습니다.', '제가 놓친 부분 인정합니다. 고치겠습니다.'], down: ['제 탓이라는 건 아는데… 그래도 좀 아프네요.', '알겠습니다. (표정이 굳는다)'] },
+  angry: { up: ['…네. 정신 차리겠습니다.'], down: ['…(입술을 깨문다)'] },
+  trust: { up: ['믿어주셔서 감사합니다. 실망시키지 않겠습니다.'], down: ['…감사합니다.'] },
   lane: { up: ['라인전부터 확실히 눌러볼게요.'], down: ['라인전… 부담이 크네요.'] },
   objective: { up: ['오브젝트 타이밍 맞춰서 움직일게요.'], down: ['저도 하고 싶은데, 라인이 걱정돼요.'] },
 }
 
+const REACT_LINES: Record<ReactionKind, string[]> = {
+  spur: ['그 말, 가슴에 박혔습니다. 보여드리겠습니다.', '맞아요, 더 독하게 해볼게요.', '이를 악물었다. 눈빛이 달라졌다.'],
+  accept: ['…알겠습니다.', '네, 받아들이겠습니다.', '(담담히 고개를 끄덕인다)'],
+  crush: ['…죄송합니다. (고개를 푹 숙인다)', '제가 이렇게 못하나 싶네요…', '(말없이 시선을 피한다)'],
+  backlash: ['저도 최선을 다했는데, 그렇게까지 말씀하셔야 합니까?', '(헤드셋을 벗고 자리를 뜬다)', '솔직히 납득이 안 갑니다.'],
+  complacent: ['이 정도면 괜찮았던 거죠? 다음에도 비슷하게 하면 되겠네요.'],
+  pressure: ['…기대가 크시니 부담이 되네요.', '(침을 삼킨다) 잘해야 할 텐데…'],
+  none: [],
+}
 const perfOf = (p: PartResult, avg: number) => (p.score >= avg * 1.12 ? 'good' : p.score <= avg * 0.8 || p.deaths >= 6 ? 'poor' : 'mid')
 
 export function holdTalk(input: TalkInput, tone: Tone | null, pick: Pick | null, rng: Rng): TalkOutcome {
@@ -92,14 +113,44 @@ export function holdTalk(input: TalkInput, tone: Tone | null, pick: Pick | null,
         dM += 1.0 + (perf === 'good' ? 0.4 : perf === 'poor' ? (mental >= 70 ? -0.6 : 0.3) : 0)
       } else if (pick.kind === 'criticize') {
         dM += perf === 'poor' ? (mental >= 65 ? 0.5 : -0.8) : -1.0
-      } else {
+      } else if (pick.kind === 'lane' || pick.kind === 'objective') {
         dM += 0.3
         focus[p.playerId] = pick.kind
       }
     }
+    // --- who the player is decides how the words land (Football-Manager style) ---
+    const ps = PLAYER_BY_ID[p.playerId]
+    const pers = ps ? personalityOf(ps) : { temper: 50, resilience: 50, ambition: 55, ego: 50, label: '' }
+    const mine = pick && pick.playerId === p.playerId ? pick.kind : null
+    const angry = tone === 'angry' || mine === 'angry'
+    const harsh = angry || tone === 'criticize' || mine === 'criticize'
+    const grudge = (input.cond ? condOf(input.cond, p.playerId).upset ?? 0 : 0) > 0
+    let kind: ReactionKind = 'none'
+    if (harsh && landed) {
+      const w: [ReactionKind, number][] = [
+        ['spur', 0.5 + pers.ambition / 60 + pers.resilience / 80 + (perf === 'poor' ? 0.8 : perf === 'good' ? -0.6 : 0)],
+        ['accept', 1.1],
+        ['crush', Math.max(0.05, (60 - pers.resilience) / 25) + (angry ? 0.6 : 0) + (perf === 'good' ? 0.5 : 0) + (input.won ? 0 : 0.2)],
+        ['backlash', Math.max(0.05, (pers.ego + pers.temper) / 110 - 0.4 + (perf === 'good' ? 0.9 : 0) + (angry ? 0.5 : 0) + (grudge ? 0.7 : 0))],
+      ].map(([k, v]) => [k, Math.max(0.02, v as number)] as [ReactionKind, number])
+      let r = rng.range(0, w.reduce((a, x) => a + x[1], 0))
+      kind = w[w.length - 1][0]
+      for (const [k, v] of w) { r -= v; if (r <= 0) { kind = k; break } }
+      const mag = (angry ? 1.3 : 1) + (tone && mine && (tone === 'criticize' || tone === 'angry') ? 0.3 : 0)
+      const effect = kind === 'spur' ? 0.9 * mag : kind === 'accept' ? 0.1 : kind === 'crush' ? -1.1 * mag : -0.7 * mag
+      dM = input.coach ? effect * (effect > 0 ? 0.7 + (input.coach.attrs.leadership / 100) * 0.6 : 1.3 - (input.coach.attrs.discipline / 100) * 0.6) : effect
+      dV = kind === 'crush' ? -3 : 0
+    } else if (landed && (tone === 'praise' || mine === 'praise') && perf === 'poor' && pers.ambition < 45 && rng.chance(0.5)) {
+      kind = 'complacent'; dM = 0.3; dV = -4
+    } else if (landed && tone === 'expect') {
+      if (pers.resilience < 45 && rng.chance(0.5)) { kind = 'pressure'; dM = -0.4 } else dM += 0.2 + (pers.ambition - 50) / 120
+    }
+    if (landed && mine === 'trust') dM += (perf === 'good' ? 0.5 : 1.1) + (grudge ? 0.4 : 0)
+    if (grudge && dM > 0 && kind !== 'spur') dM *= 0.6
     const mood: Reaction['mood'] = dM >= 0.4 ? 'up' : dM <= -0.3 ? 'down' : 'neutral'
-    if (pick && pick.playerId === p.playerId && mood !== 'neutral') line = rng.pick(PICK_LINES[pick.kind][mood])
-    reactions.push({ playerId: p.playerId, ign: p.ign, text: !landed ? '(감독님의 말이 와닿지 않는 눈치다)' : (line ?? rng.pick(LINES[mood])), mood, dMorale: +dM.toFixed(2), dValue: dV })
+    if (kind !== 'none') line = rng.pick(REACT_LINES[kind])
+    else if (pick && pick.playerId === p.playerId && mood !== 'neutral' && PICK_LINES[pick.kind]) line = rng.pick(PICK_LINES[pick.kind][mood])
+    reactions.push({ playerId: p.playerId, ign: p.ign, text: !landed ? '(감독님의 말이 와닿지 않는 눈치다)' : (line ?? rng.pick(LINES[mood])), mood, dMorale: +dM.toFixed(2), dValue: dV, kind })
   }
   const avgM = reactions.reduce((a, r) => a + r.dMorale, 0) / Math.max(1, reactions.length)
   const summary = !tone && !pick ? '대화 없이 다음 세트를 준비한다.' : avgM >= 0.5 ? '선수들의 눈빛이 달라졌다. 분위기가 살아난다.' : avgM >= 0 ? '선수들은 담담하게 받아들였다.' : '라커룸 분위기가 무겁다. 말이 지나쳤을지도 모른다.'
@@ -111,7 +162,8 @@ export function applyTalk(map: CondMap, outcome: TalkOutcome): CondMap {
   const next = { ...map }
   for (const r of outcome.reactions) {
     const c = condOf(map, r.playerId)
-    next[r.playerId] = { ...c, value: Math.max(0, Math.min(100, c.value + r.dValue)), morale: Math.max(-3, Math.min(3, c.morale + r.dMorale)) }
+    const upset = r.kind === 'backlash' ? 2 : r.dMorale >= 0.4 ? Math.max(0, (c.upset ?? 0) - 1) : (c.upset ?? 0)
+    next[r.playerId] = { ...c, value: Math.max(0, Math.min(100, c.value + r.dValue)), morale: Math.max(-3, Math.min(3, c.morale + r.dMorale)), upset }
   }
   return next
 }
@@ -138,7 +190,7 @@ export function preTalk(players: { id: string; ign: string }[], kind: PreTalk, c
     if (rng.chance(Math.max(0, 0.5 - mot) * 0.8)) dM *= 0.2
     const dV = kind === 'calm' ? 3 : 0
     const mood: Reaction['mood'] = dM >= 0.25 ? 'up' : dM <= -0.1 ? 'down' : 'neutral'
-    return { playerId: pl.id, ign: pl.ign, text: mood === 'neutral' ? '(고개를 끄덕인다)' : rng.pick(PRE_LINES[kind][mood]), mood, dMorale: +dM.toFixed(2), dValue: dV }
+    return { playerId: pl.id, ign: pl.ign, text: mood === 'neutral' ? '(고개를 끄덕인다)' : rng.pick(PRE_LINES[kind][mood]), mood, dMorale: +dM.toFixed(2), dValue: dV, kind: 'none' }
   })
   const avg = reactions.reduce((a, r) => a + r.dMorale, 0) / Math.max(1, reactions.length)
   return { reactions, focus: {}, summary: avg >= 0.3 ? '선수들의 표정이 한결 밝아졌다.' : avg >= 0.1 ? '선수들은 차분히 받아들였다.' : '말이 크게 와닿지 않은 것 같다.' }

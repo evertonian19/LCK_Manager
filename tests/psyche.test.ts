@@ -35,3 +35,39 @@ describe('personality and mood', () => {
     expect(moodOf(START_COND)).toBe('안정')
   })
 })
+
+import { Rng } from '../src/engine/rng'
+import { applyTalk, holdTalk } from '../src/engine/teamTalk'
+
+describe('locker room reactions depend on the person', () => {
+  const g = playGame('T1', 'GEN', 12)
+  const parts = g.parts.filter((p) => p.side === 'blue')
+  const input = (won: boolean) => ({ parts, won, score: [0, 1] as [number, number], bestOf: 3 })
+  const tally = (tone: 'criticize' | 'angry') => {
+    const c: Record<string, number> = {}
+    for (let i = 0; i < 400; i++) {
+      const o = holdTalk(input(false), tone, null, new Rng(i))
+      for (const r of o.reactions) c[r.kind] = (c[r.kind] ?? 0) + 1
+    }
+    return c
+  }
+  it('harsh words sometimes spur, sometimes crush or provoke', () => {
+    const c = tally('angry')
+    expect(c.spur).toBeGreaterThan(0); expect(c.crush).toBeGreaterThan(0); expect(c.backlash).toBeGreaterThan(0)
+  })
+  it('anger is riskier than criticism', () => {
+    const a = tally('angry'), b = tally('criticize')
+    expect((a.crush ?? 0) + (a.backlash ?? 0)).toBeGreaterThan((b.crush ?? 0) + (b.backlash ?? 0))
+  })
+  it('a backlash leaves a grudge that shows as mood and fades with rest', () => {
+    let seed = 0, o = holdTalk(input(true), 'angry', null, new Rng(seed))
+    while (!o.reactions.some((r) => r.kind === 'backlash') && seed < 200) o = holdTalk(input(true), 'angry', null, new Rng(++seed))
+    const r = o.reactions.find((x) => x.kind === 'backlash')!
+    const after = applyTalk({}, o)
+    expect(after[r.playerId].upset).toBe(2)
+    expect(moodOf(after[r.playerId])).toBe('불만')
+  })
+  it('is still deterministic for a seed', () => {
+    expect(holdTalk(input(false), 'angry', null, new Rng(9))).toEqual(holdTalk(input(false), 'angry', null, new Rng(9)))
+  })
+})

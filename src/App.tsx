@@ -19,7 +19,7 @@ import { AudioToggle } from './components/AudioToggle'
 import { SHELL_SCREENS } from './store/gameStore'
 
 export default function App() {
-  const { screen, season, live, result } = useGame()
+  const { screen, season, live, result, wrap } = useGame()
   // Browsers only allow audio after a user gesture: unlock on the first interaction.
   useEffect(() => {
     const unlock = () => audio.unlock()
@@ -33,7 +33,7 @@ export default function App() {
     else audio.stopBgm()
   }, [screen])
   // the shell has its own audio control in the sidebar
-  return <><Screens screen={screen} season={season} live={live} result={result} />{!SHELL_SCREENS.includes(screen) && <AudioToggle />}</>
+  return <><Screens screen={screen} season={season} live={live ?? wrap} result={result} />{!SHELL_SCREENS.includes(screen) && <AudioToggle />}</>
 }
 
 function Screens({ screen, season, live, result }: { screen: string; season: unknown; live: unknown; result: unknown }) {

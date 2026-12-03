@@ -86,7 +86,7 @@ export function PostMatch() {
       <Card title={`${TEAM_BY_ID[r.blueTeamId].name} (블루)`}><table className="w-full text-sm">{head}<tbody>{rows('blue')}</tbody></table></Card>
       <Card title={`${TEAM_BY_ID[r.redTeamId].name} (레드)`}><table className="w-full text-sm">{head}<tbody>{rows('red')}</tbody></table></Card>
       <Card title="킬 히트맵"><KillMap result={r} /></Card>
-      <div className="text-center"><Btn onClick={finishGame}>{over ? '시리즈 종료 → 대시보드' : '라커룸으로 →'}</Btn></div>
+      <div className="text-center"><Btn onClick={finishGame}>{over ? '시리즈 종료 → 라커룸' : '라커룸으로 →'}</Btn></div>
     </div>
   )
 }

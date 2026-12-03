@@ -34,6 +34,9 @@ export interface Live {
   focus?: Record<string, 'lane' | 'objective'>
 }
 
+/** The game that just ended a series: the locker room still opens for it (after-match talk), then the dashboard follows. */
+export interface Wrap { game: GameSummary; mine: number; theirs: number; bestOf: number; seed: number }
+
 interface State {
   screen: Screen
   userTeam: string | null
@@ -45,6 +48,7 @@ interface State {
   year: number // seasons completed in this save (ages everyone)
   devLog: { id: string; round: number; year: number; lines: string[] }[]
   live: Live | null
+  wrap: Wrap | null // not persisted
   result: MatchResult | null // not persisted
   history: Screen[]; fwd: Screen[] // not persisted
   inboxRead: string[]
@@ -125,7 +129,7 @@ function afterSeries(season: Season, rng: Rng): Season {
 export const useGame = create<State>()(
   persist(
     (set, get) => ({
-      screen: 'title', userTeam: null, season: null, condition: {}, growth: {}, training: {}, rookies: [], year: 0, devLog: [], live: null, result: null, history: [], fwd: [], inboxRead: [],
+      screen: 'title', userTeam: null, season: null, condition: {}, growth: {}, training: {}, rookies: [], year: 0, devLog: [], live: null, wrap: null, result: null, history: [], fwd: [], inboxRead: [],
       go: (to) => set((st) => {
         const screen = ALIAS[to] ?? to
         if (screen === st.screen) return st
@@ -141,11 +145,11 @@ export const useGame = create<State>()(
         return next ? { screen: next, fwd: st.fwd.slice(0, -1), history: [...st.history, st.screen] } : st
       }),
       markRead: (id) => set((st) => (st.inboxRead.includes(id) ? st : { inboxRead: [...st.inboxRead, id] })),
-      resetAll: () => set({ screen: 'title', userTeam: null, season: null, condition: {}, growth: {}, training: {}, rookies: [], year: 0, devLog: [], live: null, result: null, history: [], fwd: [], inboxRead: [] }),
+      resetAll: () => set({ screen: 'title', userTeam: null, season: null, condition: {}, growth: {}, training: {}, rookies: [], year: 0, devLog: [], live: null, wrap: null, result: null, history: [], fwd: [], inboxRead: [] }),
       newGame: (teamId) => {
         const seed = newSeed()
         set({
-          userTeam: teamId, condition: {}, growth: {}, training: {}, rookies: [], year: 0, devLog: [], live: null, result: null, screen: 'dashboard', history: [], fwd: [], inboxRead: [],
+          userTeam: teamId, condition: {}, growth: {}, training: {}, rookies: [], year: 0, devLog: [], live: null, wrap: null, result: null, screen: 'dashboard', history: [], fwd: [], inboxRead: [],
           season: { seed, regular: buildRegularSchedule(ids, seed), playoffs: [], round: 1, stage: 'regular', patches: [PATCHES[0]], champion: null },
         })
       },
@@ -161,7 +165,7 @@ export const useGame = create<State>()(
           return { ...r, realName: `${rookieRealName(hashStr(`rn:${t.id}:${year}`))}` }
         })
         set({
-          year, rookies: [...st.rookies, ...fresh], condition: {}, live: null, result: null, screen: 'dashboard', history: [], fwd: [], inboxRead: [],
+          year, rookies: [...st.rookies, ...fresh], condition: {}, live: null, wrap: null, result: null, screen: 'dashboard', history: [], fwd: [], inboxRead: [],
           season: { seed, regular: buildRegularSchedule(ids, seed), playoffs: [], round: 1, stage: 'regular', patches: [PATCHES[0]], champion: null },
         })
       },
@@ -225,12 +229,13 @@ export const useGame = create<State>()(
         const upd = (list: Series[]) => list.map((s) => (s.id === done.id ? done : s))
         const next = afterSeries({ ...season, regular: upd(season.regular), playoffs: upd(season.playoffs) }, new Rng(season.seed + season.round * 3))
         void userTeam
-        set({ season: next, ...afterDay(get(), season, next, played), live: null, result: null, screen: 'dashboard' })
+        const mineW = games.filter((x) => x.winner === userTeam).length
+        set({ season: next, ...afterDay(get(), season, next, played), live: null, result: null, screen: 'locker', wrap: { game: g, mine: mineW, theirs: games.length - mineW, bestOf: series.bestOf, seed: live.gameSeed } })
       },
 
       holdTalk: (o) => set((st) => ({ condition: applyTalk(st.condition, o), live: st.live ? { ...st.live, focus: o.focus } : st.live })),
       preTalk: (o) => set((st) => ({ condition: applyTalk(st.condition, o) })),
-      leaveLocker: () => set((st) => (st.live ? { screen: 'draft' } : st)),
+      leaveLocker: () => set((st) => (st.live ? { screen: 'draft' } : { screen: 'dashboard', wrap: null })),
 
       simulateRest: () => {
         const { season, userTeam } = get()

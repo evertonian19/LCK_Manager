@@ -52,3 +52,12 @@
   .lr-head { grid-template-columns: 1fr; text-align: center; }
   .lr-side, .lr-side:last-child { justify-content: center; }
 }
+
+.lr-mood { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: center; }
+.lr-mood span { padding: 1px 8px; border: 1px solid; border-radius: 999px; font-size: 11px; font-weight: 700; }
+.lr-mood i { font-style: normal; color: #cfc9b8; }
+.lr-stat b { color: #f4efe2; }
+.lr-kind { margin-right: 6px; padding: 1px 6px; border-radius: 4px; font-style: normal; font-size: 10px; color: #1b1408; background: #e0bf7a; }
+.lr-kind.spur { background: #7bd88f; } .lr-kind.crush, .lr-kind.pressure { background: #f59e0b; } .lr-kind.backlash { background: #ff5c6c; color: #fff; }
+.lr-opts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (min-width: 1000px) { .lr-opts { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
