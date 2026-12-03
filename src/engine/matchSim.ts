@@ -129,7 +129,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       if (qr.chance(0.01 + (eccentricityOf({ ign: pl.ign, eccentricity: pl.eccentricity, attrs: a }) / 99) * 0.08)) {
         if (ROLES[i] !== 'JGL' && qr.chance(0.5)) { spells = pickAltSpells(ROLES[i], qr); quirk = `소환사 주문 ${spellText(spells)}` }
         else if (ROLES[i] === 'JGL' && qr.chance(0.35)) { spells = pickAltSpells('JGL', qr); quirk = `소환사 주문 ${spellText(spells)}` }
-        else { build = altBuildFor(ch, ROLES[i], qr.int(0, 5)); quirk = `비주류 아이템 빌드(${itemName(build[0])} 선택)` }
+        else { const std = build; build = altBuildFor(ch, ROLES[i], qr.int(0, 5)); quirk = `비주류 아이템 빌드(${itemName(build.find((id) => !std.includes(id)) ?? build[0])} 선택)` }
         champFit *= 1 + qr.gauss() * 0.02 - 0.004
       }
       const focus = setup.focus?.[pl.id]
