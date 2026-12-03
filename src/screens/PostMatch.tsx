@@ -2,7 +2,9 @@ import { TEAM_BY_ID } from '../data'
 import { ChampIcon, TeamBadge } from '../components/Portraits'
 import { Btn, Card, fmtDur, k } from '../components/ui'
 import { COMP_LABEL } from '../engine/compAnalysis'
+import { KillMap } from '../components/KillMap'
 import { useGame } from '../store/gameStore'
+import '../styles/postmatch.css'
 
 export function PostMatch() {
   const { result: r, live, userTeam, finishGame } = useGame()
@@ -54,6 +56,7 @@ export function PostMatch() {
       </Card>
       <Card title={`${TEAM_BY_ID[r.blueTeamId].name} (블루)`}><table className="w-full text-sm">{head}<tbody>{rows('blue')}</tbody></table></Card>
       <Card title={`${TEAM_BY_ID[r.redTeamId].name} (레드)`}><table className="w-full text-sm">{head}<tbody>{rows('red')}</tbody></table></Card>
+      <Card title="킬 히트맵"><KillMap result={r} /></Card>
       <div className="text-center"><Btn onClick={finishGame}>{over ? '시리즈 종료 → 대시보드' : '라커룸으로 →'}</Btn></div>
     </div>
   )
