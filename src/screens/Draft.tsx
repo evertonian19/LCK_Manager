@@ -9,6 +9,7 @@ import { readinessMap } from '../engine/condition'
 import { simulateMatch } from '../engine/matchSim'
 import { TIER_SCORE, tierOf } from '../engine/meta'
 import { coachOf } from '../engine/coach'
+import { RoleIcon } from '../components/RoleIcon'
 import { Rng } from '../engine/rng'
 import { aiDraftStep, rosterOf, setupFromDraft } from '../engine/series'
 import { currentPatch, useGame } from '../store/gameStore'
@@ -76,18 +77,6 @@ function BanReveal({ fx }: { fx: Fx }) {
       <div className="ban-reveal-name"><b>{c.name}</b><span>금지</span></div>
     </div>
   )
-}
-
-/** Minimal position glyphs (top / jungle / mid / bot / support) for the pick tiles. */
-function RoleIcon({ role }: { role: Pos }) {
-  const d: Record<Pos, string> = {
-    TOP: 'M4 4h10v2H6v8H4zM8 8h8v8H8z',
-    JGL: 'M10 2l3 6 5 2-5 2-3 6-3-6-5-2 5-2z',
-    MID: 'M3 17L17 3v4L7 17zM13 17l4-4v4z',
-    ADC: 'M16 16H6v-2h8V6h2zM12 12H4V4h8z',
-    SUP: 'M10 3l2 5h5l-4 3 2 6-5-4-5 4 2-6-4-3h5z',
-  }
-  return <svg className="role-ico" viewBox="0 0 20 20" aria-label={role}><path d={d[role]} fill="currentColor" /></svg>
 }
 
 /** Five broadcast tiles of one side: slot tag top-left, player name bottom-left, role bottom-right; an empty slot shows only those. */
