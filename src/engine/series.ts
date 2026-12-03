@@ -55,7 +55,7 @@ export function simulateAutoGame(blueId: string, redId: string, locked: string[]
  * Plays a whole series automatically with fearless draft. Loser of the previous game picks blue side.
  * With `cond` the players' condition/morale is used and wears down game by game inside the series (the caller persists it with applyGame).
  */
-export function simulateAutoSeries(a: string, b: string, bestOf: 3 | 5, patch: Patch, seed: number, cond?: CondMap): GameSummary[] {
+export function simulateAutoSeries(a: string, b: string, bestOf: 1 | 3 | 5, patch: Patch, seed: number, cond?: CondMap): GameSummary[] {
   const need = Math.ceil(bestOf / 2), wins: Record<string, number> = { [a]: 0, [b]: 0 }
   const games: GameSummary[] = []
   let locked: string[] = [], blue = new Rng(seed).chance(0.5) ? a : b

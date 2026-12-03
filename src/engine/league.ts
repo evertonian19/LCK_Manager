@@ -4,7 +4,11 @@ import { Rng } from './rng'
 export type Ref = { seed: number } | { winner: string } | { loser: string }
 export interface Series {
   id: string; stage: 'regular' | 'playoff'; round: number; label: string
-  a: string | null; b: string | null; bestOf: 3 | 5; games: GameSummary[]; winner?: string; slots?: [Ref, Ref]
+  a: string | null; b: string | null; bestOf: 1 | 3 | 5; games: GameSummary[]; winner?: string; slots?: [Ref, Ref]
+  /** Competition this series belongs to (see engine/calendar.ts); absent in old saves = the LCK regular season / playoffs. */
+  event?: string
+  /** Group index inside a group stage. */
+  group?: number
 }
 
 export const seriesScore = (s: Series): [number, number] => [
