@@ -1,6 +1,7 @@
 import { useMemo, type ReactNode } from 'react'
 import { audio } from '../audio/audio'
 import { TEAMS, TEAM_BY_ID } from '../data'
+import { eventProgress, isStove, leagueSeries } from '../engine/calendar'
 import { buildInbox, unreadCount } from '../engine/inbox'
 import { standings } from '../engine/league'
 import { nextAction } from '../engine/nextAction'
@@ -36,12 +37,12 @@ export function AppShell({ children, crumb }: { children: ReactNode; crumb?: str
   const cont = useContinue()
   const team = userTeam ? TEAM_BY_ID[userTeam] : null
   const unread = useMemo(() => (season && userTeam ? unreadCount(buildInbox(season, userTeam, devLog, year), inboxRead) : 0), [season, userTeam, inboxRead, devLog, year])
-  const rows = useMemo(() => (season ? standings(season.regular, TEAMS.map((t) => t.id)) : []), [season])
+  const rows = useMemo(() => (season ? standings(leagueSeries(season.cal), TEAMS.map((t) => t.id)) : []), [season])
   if (!season || !userTeam || !team || !cont) return <>{children}</>
   const rank = rows.findIndex((r) => r.teamId === userTeam) + 1
   const rec = rows.find((r) => r.teamId === userTeam)
   const { act, run } = cont
-  const stage = season.stage === 'regular' ? `정규시즌 ${Math.min(season.round, 18)}/18` : season.stage === 'playoffs' ? '플레이오프' : '시즌 종료'
+  const stage = isStove(season.cal) ? '스토브리그' : (() => { const p = eventProgress(season.cal); return `${p.name} ${Math.min(p.done + 1, p.total)}/${p.total}` })()
   const active = screen
 
   return (

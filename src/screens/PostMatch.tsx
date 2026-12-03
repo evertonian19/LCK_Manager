@@ -1,3 +1,4 @@
+import { allSeries } from '../engine/calendar'
 import { TEAM_BY_ID } from '../data'
 import { ChampIcon, TeamBadge } from '../components/Portraits'
 import { Btn, Card, fmtDur, k } from '../components/ui'
@@ -18,7 +19,7 @@ export function PostMatch() {
   const games = [...live.games.map((g) => g.winner), winTeam]
   const wins = (id: string) => games.filter((w) => w === id).length
   const series = useGame.getState().season
-  const s = [...(series?.regular ?? []), ...(series?.playoffs ?? [])].find((x) => x.id === live.seriesId)
+  const s = (series ? allSeries(series.cal) : []).find((x) => x.id === live.seriesId)
   const need = s ? Math.ceil(s.bestOf / 2) : 2
   const over = wins(live.blue) >= need || wins(live.red) >= need
   const maxDmg = Math.max(...r.parts.map((p) => p.dmgDealt))

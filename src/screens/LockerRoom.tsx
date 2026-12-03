@@ -1,3 +1,4 @@
+import { allSeries } from '../engine/calendar'
 import { useMemo, useState } from 'react'
 import { TEAM_BY_ID } from '../data'
 import { coachOf } from '../engine/coach'
@@ -23,7 +24,7 @@ export function LockerRoom() {
   const [outcome, setOutcome] = useState<TalkOutcome | null>(null)
 
   const g = live ? live.games[live.games.length - 1] : wrap?.game
-  const series = useMemo(() => [...(season?.regular ?? []), ...(season?.playoffs ?? [])].find((s) => s.id === live?.seriesId), [season, live?.seriesId])
+  const series = useMemo(() => (season ? allSeries(season.cal) : []).find((s) => s.id === live?.seriesId), [season, live?.seriesId])
   if (!g || !userTeam || (!live && !wrap)) return null
   const bestOf = live ? series?.bestOf ?? 3 : wrap!.bestOf
   const seed = (live ? live.gameSeed : wrap!.seed) + 7

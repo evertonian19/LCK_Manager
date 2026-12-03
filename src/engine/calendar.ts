@@ -268,3 +268,24 @@ export function standingIn(e: CalEvent, team: string): 'in' | 'out' | 'pending' 
 }
 
 export { seriesScore, table as groupTable }
+
+/** Position of every series' matchday in play order (event order, then round): used to time-order messages. */
+export function dayOrder(y: YearState): Map<string, number> {
+  const idx = new Map<string, number>(), days = new Map<string, number>()
+  y.events.forEach((e, ei) => {
+    const rounds = [...new Set(e.series.map((s) => s.round))].sort((a, b) => a - b)
+    rounds.forEach((r) => days.set(`${ei}:${r}`, days.size))
+    e.series.forEach((s) => idx.set(s.id, days.get(`${ei}:${s.round}`)!))
+  })
+  return idx
+}
+export const worldsChampion = (y: YearState): string | null => y.events.find((e) => e.id === 'worlds')?.result?.champion ?? null
+export const lckChampion = (y: YearState): string | null => y.events.find((e) => e.id === 'playoffs')?.result?.champion ?? null
+
+/** "LCK컵 조별 3/5" style progress of the running event: matchdays finished out of all. */
+export function eventProgress(y: YearState): { name: string; done: number; total: number } {
+  const e = activeEvent(y)
+  const rounds = [...new Set(e.series.map((s) => s.round))]
+  const done = rounds.filter((r) => e.series.filter((s) => s.round === r).every((s) => s.winner)).length
+  return { name: e.name, done, total: rounds.length }
+}

@@ -2,12 +2,13 @@ import { TEAM_BY_ID, TEAMS } from '../data'
 import { TeamBadge } from '../components/Portraits'
 import { AppShell } from '../components/AppShell'
 import { Card } from '../components/ui'
+import { activeEvent, leagueSeries } from '../engine/calendar'
 import { seriesScore, standings, type Series } from '../engine/league'
 import { useGame } from '../store/gameStore'
 
 export function MiniStandings({ highlight }: { highlight?: string }) {
   const season = useGame((s) => s.season)!
-  const rows = standings(season.regular, TEAMS.map((t) => t.id))
+  const rows = standings(leagueSeries(season.cal), TEAMS.map((t) => t.id))
   return (
     <table className="w-full text-sm">
       <thead className="text-xs text-zinc-500"><tr><th className="w-8 text-left">#</th><th className="text-left">팀</th><th>승</th><th>패</th><th>세트</th><th>득실</th></tr></thead>
@@ -43,11 +44,9 @@ export function StandingsScreen() {
       <div className="mx-auto max-w-6xl space-y-5 p-6">
         <div className="grid gap-5 lg:grid-cols-2">
           <Card title="정규시즌 순위 (상위 6팀 플레이오프)"><MiniStandings highlight={userTeam} /></Card>
-          {season.playoffs.length > 0 ? (
-            <Card title="플레이오프 (더블 엘리미네이션 Bo5)">
-              <div className="space-y-1">{season.playoffs.map((s) => <div key={s.id}><span className="text-xs text-[#785a28]">{s.label}</span><Row s={s} user={userTeam} /></div>)}</div>
-            </Card>
-          ) : <Card title="플레이오프"><p className="text-sm text-[#a09b8c]">정규시즌 종료 후 상위 6팀이 진출합니다.</p></Card>}
+          <Card title={`${activeEvent(season.cal).name} 대진`}>
+            <div className="space-y-1">{activeEvent(season.cal).series.map((s) => <div key={s.id}><span className="text-xs text-[#785a28]">{s.label}</span><Row s={s} user={userTeam} /></div>)}</div>
+          </Card>
         </div>
       </div>
     </AppShell>

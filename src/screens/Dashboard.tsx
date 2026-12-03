@@ -9,6 +9,7 @@ import { coachOf } from '../engine/coach'
 import { condOf } from '../engine/condition'
 import { effectiveOverall, potentialOf, stars } from '../engine/development'
 import { buildInbox } from '../engine/inbox'
+import { allSeries, eventProgress, isStove, leagueSeries } from '../engine/calendar'
 import { seriesScore, standings } from '../engine/league'
 import { clubPlayers, useGame } from '../store/gameStore'
 
@@ -29,18 +30,19 @@ export function Dashboard() {
   const { act, run } = cont
   const team = TEAM_BY_ID[userTeam]
   const coach = coachOf(userTeam)
-  const table = standings(season.regular, TEAMS.map((t) => t.id))
+  const table = standings(leagueSeries(season.cal), TEAMS.map((t) => t.id))
   const rank = table.findIndex((r) => r.teamId === userTeam) + 1
   const rec = table[rank - 1]
-  const all = [...season.regular, ...season.playoffs]
+  const all = allSeries(season.cal)
   const mine = all.filter((s) => s.a === userTeam || s.b === userTeam)
   const upcoming = mine.filter((s) => !s.winner && s.a && s.b).slice(0, 4)
   const recent = mine.filter((s) => s.winner).slice(-5).reverse()
   const msgs = buildInbox(season, userTeam, devLog, year).slice(0, 4)
   const unread = msgs.filter((m) => !inboxRead.includes(m.id)).length
   const prospects = clubPlayers(userTeam, rookies).filter((p) => p.squad === 'academy').sort((a, b) => potentialOf(b, year) - potentialOf(a, year)).slice(0, 3)
-  const stageLabel = season.stage === 'regular' ? `정규시즌 ${Math.min(season.round, 18)}/18 라운드` : season.stage === 'playoffs' ? '플레이오프' : '시즌 종료'
-  const prog = season.stage === 'regular' ? Math.min(season.round - 1, 18) / 18 : 1
+  const ep = eventProgress(season.cal), stove = isStove(season.cal)
+  const stageLabel = stove ? '스토브리그' : `${ep.name} ${Math.min(ep.done + 1, ep.total)}/${ep.total}`
+  const prog = stove ? 1 : ep.total ? ep.done / ep.total : 0
   const formOf = (id: string) => all.filter((s) => s.winner && (s.a === id || s.b === id)).slice(-5).map((s) => s.winner === id)
   const opp = act.kind === 'match' ? act.opponent : undefined
   const myForm = formOf(userTeam)
@@ -53,7 +55,7 @@ export function Dashboard() {
         {act.kind === 'newSeason' ? (
           <section className="hm-hero hm-end">
             <div className="trophy">🏆</div>
-            <p className="eyebrow">시즌 우승</p>
+            <p className="eyebrow">월즈 우승</p>
             <h1>{TEAM_BY_ID[season.champion!].name}</h1>
             {season.champion === userTeam && <p className="good">축하합니다! 우승했습니다</p>}
             <button className="hm-cta" onClick={run}>새 시즌 시작</button>

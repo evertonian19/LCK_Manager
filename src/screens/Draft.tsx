@@ -1,3 +1,4 @@
+import { allSeries } from '../engine/calendar'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { audio } from '../audio/audio'
 import { laneEdge, synergy } from '../ai/draftBrain'
@@ -267,7 +268,7 @@ export function DraftScreen() {
     return <div className="lol"><Lineup blueId={live!.blue} redId={live!.red} d={d} preview={preview} wins={[wins(live!.blue), wins(live!.red)]} patchId={patch.id} onStart={start} /></div>
   }
   const bgChamp = sel ?? hover ?? fx?.champId ?? lastPick
-  const series = [...season!.regular, ...season!.playoffs].find((x) => x.id === live!.seriesId)
+  const series = allSeries(season!.cal).find((x) => x.id === live!.seriesId)
   const wins = (t: string) => live!.games.filter((g) => g.winner === t).length
   const need = Math.ceil((series?.bestOf ?? 3) / 2)
   const pickerOpen = myTurn && !done && swapFrom === null

@@ -1,7 +1,8 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { ACADEMY, PATCHES, PLAYERS, TEAMS } from '../data'
-import { champion as champOf, buildPlayoffs, buildRegularSchedule, loserOf, playableNow, resolvePlayoffs, seriesScore, standings, type Series } from '../engine/league'
+import { loserOf, seriesScore, type Series } from '../engine/league'
+import { allSeries, isStove, lckChampion, newYear, playableToday, recordSeries, settle, worldsChampion, type YearState } from '../engine/calendar'
 import { lockAfterGame, newDraft, type DraftState } from '../engine/draft'
 import { generatePatch } from '../engine/meta'
 import type { MatchResult } from '../engine/matchSim'
@@ -20,13 +21,17 @@ export type Screen = 'title' | 'dashboard' | 'draft' | 'match' | 'post' | 'locke
 /** Screens inside the management shell (the only ones the back/forward history tracks). */
 export const SHELL_SCREENS: Screen[] = ['dashboard', 'inbox', 'squad', 'academy', 'opposition', 'fixtures', 'competition', 'meta', 'scouting']
 const ALIAS: Partial<Record<Screen, Screen>> = { standings: 'competition', roster: 'squad', schedule: 'fixtures' }
-const ids = TEAMS.map((t) => t.id)
-export const PATCH_EVERY = 3 // rounds
+export const PATCH_EVERY = 3 // matchdays
 
 export interface Season {
-  seed: number; regular: Series[]; playoffs: Series[]; round: number
-  stage: 'regular' | 'playoffs' | 'done'; patches: Patch[]; champion: string | null
+  seed: number; cal: YearState; patches: Patch[]
+  /** Matchdays played so far this year (drives patches and training). */
+  day: number
+  /** Worlds champion once the year's last competition is over. */
+  champion: string | null
 }
+export const FIRST_CHAMPION = 'GEN' // last year's LCK champion in the opening year
+const freshSeason = (seed: number, year: number, prevChampion: string | null): Season => ({ seed, cal: newYear(seed, year, prevChampion), patches: [PATCHES[0]], day: 0, champion: null })
 export interface Live {
   seriesId: string; blue: string; red: string; locked: string[]; games: GameSummary[]
   draft: DraftState; gameSeed: number; patchId: string
@@ -86,44 +91,33 @@ function simulateSeries(s: Series, patch: Patch, seedBase: number, cond: CondMap
   return { series: { ...s, games, winner: winnerOfSeries(s.a!, s.b!, games, s.bestOf) }, cond: next }
 }
 
-/** A finished game day: players recover (every round in the regular season, every playoff day). */
-const withRest = (prev: Season, next: Season, c: CondMap) => (next.round !== prev.round || next.stage !== prev.stage || next.stage === 'playoffs' ? restRound(c) : c)
-
 /** Squad of the user's club that trains: first team + academy + prospects. */
 export const clubPlayers = (team: string, rookies: Player[]): Player[] => [...PLAYERS, ...ACADEMY, ...rookies].filter((p) => p.team === team)
 
-/** After a game day: players rest, then the user's club trains (growth, tiredness) and the round is logged for the inbox. */
-function afterDay(st: State, prev: Season, next: Season, c: CondMap): Pick<State, 'condition' | 'growth' | 'devLog'> {
-  const rested = withRest(prev, next, c)
-  if (!st.userTeam || rested === c) return { condition: rested, growth: st.growth, devLog: st.devLog }
-  const rng = new Rng(hashStr(`dev:${prev.seed}:${prev.round}:${prev.stage}:${st.year}`))
+/** A finished matchday: players rest, every few days the user's club trains (growth, tiredness) and the day is logged for the inbox. */
+const TRAIN_EVERY = 4
+function afterDay(st: State, prev: Season, c: CondMap): Pick<State, 'condition' | 'growth' | 'devLog'> {
+  const rested = restRound(c)
+  if (!st.userTeam || (prev.day + 1) % TRAIN_EVERY !== 0) return { condition: rested, growth: st.growth, devLog: st.devLog }
+  const rng = new Rng(hashStr(`dev:${prev.seed}:${prev.day}:${st.year}`))
   const r = developRound(clubPlayers(st.userTeam, st.rookies), st.growth, st.training, rested, coachOf(st.userTeam), st.year, rng)
-  const id = `dev:${st.year}:${prev.stage}:${prev.round}`
-  const devLog = r.lines.length && !st.devLog.some((d) => d.id === id) ? [...st.devLog, { id, round: prev.stage === 'regular' ? prev.round : 19, year: st.year, lines: r.lines }].slice(-24) : st.devLog
+  const id = `dev:${st.year}:${prev.day}`
+  const devLog = r.lines.length && !st.devLog.some((d) => d.id === id) ? [...st.devLog, { id, round: prev.day + 1, year: st.year, lines: r.lines }].slice(-24) : st.devLog
   return { condition: r.cond, growth: r.growth, devLog }
 }
 
-/** Advance season state after a round of regular play or playoff day. */
-function afterSeries(season: Season, rng: Rng): Season {
-  let s = { ...season }
-  if (s.stage === 'regular') {
-    const open = s.regular.filter((x) => x.round === s.round && !x.winner)
-    if (!open.length) {
-      s.round++
-      if (s.round > 18) {
-        const top6 = standings(s.regular, ids).slice(0, 6).map((r) => r.teamId)
-        s.playoffs = buildPlayoffs(top6); s.stage = 'playoffs'
-      } else if ((s.round - 1) % PATCH_EVERY === 0) {
-        s.patches = [...s.patches, generatePatch(currentPatch(s), rng, s.patches.length)]
-      }
-    }
-  } else if (s.stage === 'playoffs') {
-    const seeds = standings(s.regular, ids).slice(0, 6).map((r) => r.teamId)
-    s.playoffs = resolvePlayoffs(s.playoffs, seeds)
-    const c = champOf(s.playoffs)
-    if (c) { s.champion = c; s.stage = 'done' }
-  }
-  return s
+/** Close the matchday: settle brackets/events, count the day, release a patch every few days. */
+function endDay(season: Season, cal: YearState): Season {
+  const settled = settle(cal), day = season.day + 1
+  const patches = day % PATCH_EVERY === 0 && !isStove(cal) ? [...season.patches, generatePatch(currentPatch(season), new Rng(season.seed + day), season.patches.length)] : season.patches
+  return { ...season, cal: settled, day, patches, champion: worldsChampion(settled) }
+}
+
+/** Saves from before the calendar have no events: keep the club, growth, condition and prospects, restart the year. */
+export function migrateSave(old: unknown, version: number): State {
+  const st = old as Partial<State> & { season?: { seed: number; cal?: unknown } | null }
+  if (version < 3 && st.season && !st.season.cal) return { ...st, season: freshSeason(st.season.seed, st.year ?? 0, FIRST_CHAMPION), inboxRead: [] } as unknown as State
+  return st as State
 }
 
 export const useGame = create<State>()(
@@ -150,7 +144,7 @@ export const useGame = create<State>()(
         const seed = newSeed()
         set({
           userTeam: teamId, condition: {}, growth: {}, training: {}, rookies: [], year: 0, devLog: [], live: null, wrap: null, result: null, screen: 'dashboard', history: [], fwd: [], inboxRead: [],
-          season: { seed, regular: buildRegularSchedule(ids, seed), playoffs: [], round: 1, stage: 'regular', patches: [PATCHES[0]], champion: null },
+          season: freshSeason(seed, 0, FIRST_CHAMPION),
         })
       },
 
@@ -158,6 +152,7 @@ export const useGame = create<State>()(
         const st = get()
         if (!st.userTeam) return
         const year = st.year + 1, seed = newSeed()
+        const prev = st.season && lckChampion(st.season.cal)
         // every club signs a new prospect for the coming season
         const fresh = TEAMS.map((t) => {
           const role = ROLES[hashStr(`${t.id}:${year}`) % 5]
@@ -166,7 +161,7 @@ export const useGame = create<State>()(
         })
         set({
           year, rookies: [...st.rookies, ...fresh], condition: {}, live: null, wrap: null, result: null, screen: 'dashboard', history: [], fwd: [], inboxRead: [],
-          season: { seed, regular: buildRegularSchedule(ids, seed), playoffs: [], round: 1, stage: 'regular', patches: [PATCHES[0]], champion: null },
+          season: freshSeason(seed, year, prev ?? FIRST_CHAMPION),
         })
       },
       setTraining: (id, f) => set((st) => ({ training: { ...st.training, [id]: f } })),
@@ -175,29 +170,19 @@ export const useGame = create<State>()(
         const { season, userTeam } = get()
         if (!season || !userTeam) return
         const patch = currentPatch(season)
-        let regular = season.regular, playoffs = season.playoffs
-        let cond = get().condition
-        const sim = (s: Series) => { const r = simulateSeries(s, patch, season.seed, cond); cond = r.cond; return r.series }
-        let mine: Series | undefined
-        if (season.stage === 'regular') {
-          regular = regular.map((s) => (s.round === season.round && s.a !== userTeam && s.b !== userTeam && !s.winner ? sim(s) : s))
-          mine = regular.find((s) => s.round === season.round && (s.a === userTeam || s.b === userTeam))
-        } else if (season.stage === 'playoffs') {
-          const now = playableNow(playoffs)
-          const myId = now.find((s) => s.a === userTeam || s.b === userTeam)?.id
-          playoffs = playoffs.map((s) => (now.some((n) => n.id === s.id) && s.id !== myId ? sim(s) : s))
-          mine = playoffs.find((s) => s.id === myId)
-        }
-        const next: Season = { ...season, regular, playoffs }
-        if (!mine || mine.winner) {
-          const after = afterSeries(next, new Rng(season.seed + season.round))
-          set({ season: after, ...afterDay(get(), season, after, cond), screen: 'dashboard' })
+        let cal = season.cal, cond = get().condition
+        const today = playableToday(cal)
+        const mine = today.find((s) => s.a === userTeam || s.b === userTeam)
+        for (const s of today) if (s !== mine) { const r = simulateSeries(s, patch, season.seed, cond); cond = r.cond; cal = recordSeries(cal, s.id, r.series.games) }
+        if (!mine) {
+          const after = endDay(season, cal)
+          set({ season: after, ...afterDay(get(), season, cond), screen: 'dashboard' })
           return
         }
-        const rng = new Rng(season.seed + mine.id.length + mine.round * 17)
+        const rng = new Rng(season.seed + mine.id.length + mine.round * 17 + season.day)
         const blue = rng.chance(0.5) ? mine.a! : mine.b!
         set({
-          season: next, condition: cond, result: null, screen: 'draft',
+          season: { ...season, cal }, condition: cond, result: null, screen: 'draft',
           live: { seriesId: mine.id, blue, red: blue === mine.a ? mine.b! : mine.a!, locked: [], games: [], draft: newDraft([]), gameSeed: newSeed(), patchId: patch.id },
         })
       },
@@ -210,8 +195,7 @@ export const useGame = create<State>()(
         if (!live || !result || !season) return
         const g = summarize(result, live.draft)
         const games = [...live.games, g]
-        const all = [...season.regular, ...season.playoffs]
-        const series = all.find((s) => s.id === live.seriesId)!
+        const series = allSeries(season.cal).find((s) => s.id === live.seriesId)!
         const winner = winnerOfSeries(series.a!, series.b!, games, series.bestOf)
         // everyone who played is tired and the result moves morale
         const played = applyGame(get().condition, g.parts, g.winnerSide, g.duration / 60)
@@ -225,12 +209,9 @@ export const useGame = create<State>()(
           })
           return
         }
-        const done: Series = { ...series, games, winner }
-        const upd = (list: Series[]) => list.map((s) => (s.id === done.id ? done : s))
-        const next = afterSeries({ ...season, regular: upd(season.regular), playoffs: upd(season.playoffs) }, new Rng(season.seed + season.round * 3))
-        void userTeam
+        const next = endDay(season, recordSeries(season.cal, series.id, games))
         const mineW = games.filter((x) => x.winner === userTeam).length
-        set({ season: next, ...afterDay(get(), season, next, played), live: null, result: null, screen: 'locker', wrap: { game: g, mine: mineW, theirs: games.length - mineW, bestOf: series.bestOf, seed: live.gameSeed } })
+        set({ season: next, ...afterDay(get(), season, played), live: null, result: null, screen: 'locker', wrap: { game: g, mine: mineW, theirs: games.length - mineW, bestOf: series.bestOf, seed: live.gameSeed } })
       },
 
       holdTalk: (o) => set((st) => ({ condition: applyTalk(st.condition, o), live: st.live ? { ...st.live, focus: o.focus } : st.live })),
@@ -238,24 +219,18 @@ export const useGame = create<State>()(
       leaveLocker: () => set((st) => (st.live ? { screen: 'draft' } : { screen: 'dashboard', wrap: null })),
 
       simulateRest: () => {
-        const { season, userTeam } = get()
+        const { season } = get()
         if (!season) return
         const patch = currentPatch(season)
-        let regular = season.regular, playoffs = season.playoffs
-        let cond = get().condition
-        const sim = (s: Series) => { const r = simulateSeries(s, patch, season.seed, cond); cond = r.cond; return r.series }
-        if (season.stage === 'regular') regular = regular.map((s) => (s.round === season.round && !s.winner ? sim(s) : s))
-        else if (season.stage === 'playoffs') {
-          const now = playableNow(playoffs).map((s) => s.id)
-          playoffs = playoffs.map((s) => (now.includes(s.id) ? sim(s) : s))
-        }
-        void userTeam
-        const after = afterSeries({ ...season, regular, playoffs }, new Rng(season.seed + season.round))
-        set({ season: after, ...afterDay(get(), season, after, cond) })
+        let cal = season.cal, cond = get().condition
+        for (const s of playableToday(cal)) { const r = simulateSeries(s, patch, season.seed, cond); cond = r.cond; cal = recordSeries(cal, s.id, r.series.games) }
+        set({ season: endDay(season, cal), ...afterDay(get(), season, cond) })
       },
     }),
     {
       name: 'lck-manager-save-v2',
+      version: 3,
+      migrate: migrateSave,
       partialize: (s) => ({ userTeam: s.userTeam, season: s.season, condition: s.condition, growth: s.growth, training: s.training, rookies: s.rookies, year: s.year, devLog: s.devLog, inboxRead: s.inboxRead, screen: s.screen === 'title' ? 'title' : 'dashboard' }),
     },
   ),

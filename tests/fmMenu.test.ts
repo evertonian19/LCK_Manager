@@ -1,57 +1,61 @@
 import { describe, expect, it } from 'vitest'
-import { PATCHES, TEAMS } from '../src/data'
+import { PATCHES } from '../src/data'
 import { buildInbox, unreadCount } from '../src/engine/inbox'
-import { buildRegularSchedule } from '../src/engine/league'
+import { isStove, newYear, playableToday, recordSeries, settle } from '../src/engine/calendar'
 import { nextAction } from '../src/engine/nextAction'
 import { simulateAutoSeries } from '../src/engine/series'
 import { useGame, type Season } from '../src/store/gameStore'
 
-const ids = TEAMS.map((t) => t.id)
-const fresh = (): Season => ({ seed: 7, regular: buildRegularSchedule(ids, 7), playoffs: [], round: 1, stage: 'regular', patches: [PATCHES[0]], champion: null })
+const fresh = (): Season => ({ seed: 7, cal: newYear(7, 0, 'GEN'), patches: [PATCHES[0]], day: 0, champion: null })
+/** A club that plays on the first matchday, and the opponent. */
+import { TEAMS } from '../src/data'
+const first = (s: Season) => playableToday(s.cal)[0]
+const TEAMS_NOT_PLAYING = (s: Season) => TEAMS.map((t) => t.id).find((t) => !playableToday(s.cal).some((x) => x.a === t || x.b === t))!
+const ME = first(fresh()).a!
 
-function playRound(s: Season, round: number): Season {
-  const regular = s.regular.map((x) => {
-    if (x.round !== round) return x
-    const games = simulateAutoSeries(x.a!, x.b!, x.bestOf, PATCHES[0], 5 + round)
-    const wins = (t: string) => games.filter((g) => g.winner === t).length
-    return { ...x, games, winner: wins(x.a!) > wins(x.b!) ? x.a! : x.b! }
-  })
-  return { ...s, regular, round: round + 1 }
+/** Play today's matchday (everybody) with the real simulator. */
+function playDay(s: Season): Season {
+  let cal = s.cal
+  for (const x of playableToday(cal)) cal = recordSeries(cal, x.id, simulateAutoSeries(x.a!, x.b!, x.bestOf, PATCHES[0], 5 + x.round))
+  return { ...s, cal: settle(cal), day: s.day + 1 }
 }
 
 describe('nextAction', () => {
   it('match when the user has a series, sim when resting, new season when done', () => {
     const s = fresh()
-    const a = nextAction(s, 'T1')
+    const a = nextAction(s, ME)
     expect(a.kind).toBe('match')
     expect(a.opponent).toBeTruthy()
     expect(a.label).toContain('경기 시작')
-    // a round without the user's series (all of T1's are played) -> sim
-    const played = { ...s, regular: s.regular.map((x) => (x.a === 'T1' || x.b === 'T1' ? { ...x, winner: x.a! } : x)) }
-    expect(nextAction(played, 'T1').kind).toBe('sim')
-    expect(nextAction({ ...s, stage: 'done' }, 'T1').kind).toBe('newSeason')
+    // a club that is not in today's matches (bye / other group) -> sim
+    const idle = TEAMS_NOT_PLAYING(s)
+    expect(nextAction(s, idle).kind).toBe('sim')
+    // the stove league is the end of the year
+    let y = s.cal
+    for (let i = 0; i < 700 && !isStove(y); i++) { for (const x of playableToday(y)) y = recordSeries(y, x.id, [{ winner: x.a! }, { winner: x.a! }, { winner: x.a! }] as never); y = settle(y) }
+    expect(nextAction({ ...s, cal: y }, ME).kind).toBe('newSeason')
   })
 })
 
 describe('inbox', () => {
   it('fresh season: welcome + next opponent', () => {
-    const m = buildInbox(fresh(), 'T1')
-    expect(m.map((x) => x.cat).sort()).toEqual(['league', 'next'])
+    const m = buildInbox(fresh(), ME)
+    expect(m.map((x) => x.cat).sort()).toEqual(['league', 'league', 'next'])
     expect(m[0].id.startsWith('next:')).toBe(true) // newest first
   })
   it('a played round adds a result message; ids are stable', () => {
-    const s = playRound(fresh(), 1)
-    const a = buildInbox(s, 'T1'), b = buildInbox(s, 'T1')
+    const s = playDay(fresh())
+    const a = buildInbox(s, ME), b = buildInbox(s, ME)
     expect(a.map((x) => x.id)).toEqual(b.map((x) => x.id))
     expect(new Set(a.map((x) => x.id)).size).toBe(a.length)
     const res = a.filter((x) => x.cat === 'result')
-    expect(res).toHaveLength(1)
+    expect(res).toHaveLength(1) // ME played the first day, so exactly one result
     expect(res[0].title).toMatch(/승리|패배/)
     expect(res[0].body.length).toBeGreaterThan(2)
   })
   it('patch message per extra patch; unread math', () => {
     const p2 = { ...PATCHES[0], id: '16.24', note: 'test', changes: [{ champId: 'Ahri', from: 'S' as const, to: 'A' as const }] }
-    const m = buildInbox({ ...fresh(), patches: [PATCHES[0], p2] }, 'T1')
+    const m = buildInbox({ ...fresh(), patches: [PATCHES[0], p2] }, ME)
     expect(m.find((x) => x.id === 'patch:16.24')?.body.join(' ')).toContain('하향')
     expect(unreadCount(m, [])).toBe(m.length)
     expect(unreadCount(m, [m[0].id, 'welcome'])).toBe(m.length - 2)

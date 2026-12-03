@@ -1,3 +1,4 @@
+import { allSeries } from '../engine/calendar'
 import { useState } from 'react'
 import { PLAYER_BY_ID, TEAM_BY_ID } from '../data'
 import { AppShell } from '../components/AppShell'
@@ -20,7 +21,7 @@ export function Opposition() {
   const team = TEAM_BY_ID[opp]
   const players = team.roster.map((id) => PLAYER_BY_ID[id])
   const comp = analyzeComp(players.map((p) => signature(p, 1)[0]?.champId).filter(Boolean))
-  const all = [...season.regular, ...season.playoffs]
+  const all = allSeries(season.cal)
   const recent = all.filter((s) => s.winner && (s.a === opp || s.b === opp)).slice(-5).reverse()
   const h2h = all.filter((s) => s.winner && ((s.a === opp && s.b === userTeam) || (s.b === opp && s.a === userTeam)))
   return (

@@ -1,7 +1,8 @@
-import { CHAMP_BY_ID, TEAM_BY_ID, TEAMS } from '../data'
+import { CHAMP_BY_ID, TEAM_BY_ID } from '../data'
 import type { Season, Screen } from '../store/gameStore'
 import { coachOf } from './coach'
-import { playableNow, seriesScore, standings } from './league'
+import { EVENT_NAME, activeEvent, allSeries, dayOrder, isStove, playableToday } from './calendar'
+import { seriesScore } from './league'
 
 export type MsgCat = 'result' | 'next' | 'patch' | 'league' | 'academy'
 export interface Message { id: string; time: number; cat: MsgCat; title: string; body: string[]; link?: { label: string; screen: Screen } }
@@ -16,31 +17,30 @@ export function buildInbox(season: Season, userTeam: string, devLog: { id: strin
   const hc = coachOf(userTeam)
   const out: Message[] = [{
     id: 'welcome', time: 0, cat: 'league', title: `${team.name} 감독 부임을 환영합니다`,
-    body: [`${season.regular.length ? '정규시즌 18라운드(더블 라운드로빈)' : ''} 후 상위 6팀이 플레이오프에 진출합니다.`, '밴픽은 피어리스 방식입니다. 오른쪽 위 "계속" 버튼으로 시즌을 진행하세요.',
+    body: ['LCK컵 → 퍼스트 스탠드 → 정규 1~2R → MSI/EWC → KeSPA컵 → 정규 3~4R → 플레이오프 → 월즈 순으로 한 해가 진행됩니다.', '밴픽은 피어리스 방식입니다. 오른쪽 위 "계속" 버튼으로 일정을 진행하세요.',
            ...(hc && !hc.placeholder ? [`${hc.ign} ${hc.title === 'Head Coach' ? '감독' : '감독 대행'}이 코치진을 이끕니다. 선수 육성은 "육성" 메뉴에서 훈련을 지정하세요.`] : ['감독이 아직 정해지지 않았습니다. 코치진은 능력치가 평범합니다.'])],
     link: { label: '선수단 보기', screen: 'squad' },
   }]
 
-  const mineSeries = [...season.regular, ...season.playoffs].filter((s) => s.a === userTeam || s.b === userTeam)
-  mineSeries.forEach((s, i) => {
-    const time = (s.stage === 'regular' ? s.round * 10 : 1000 + i) + 1
+  const days = dayOrder(season.cal)
+  const mineSeries = allSeries(season.cal).filter((s) => s.a === userTeam || s.b === userTeam)
+  mineSeries.forEach((s) => {
+    const time = days.get(s.id)! * 10 + 1
     if (s.winner) {
       const [a, b] = seriesScore(s)
       const mine = s.a === userTeam ? a : b, theirs = s.a === userTeam ? b : a
       const opp = s.a === userTeam ? s.b! : s.a!
       const won = s.winner === userTeam
       out.push({
-        id: `result:${s.id}`, time, cat: 'result', title: `${s.label} ${TEAM_BY_ID[opp].short}전 ${mine}:${theirs} ${won ? '승리' : '패배'}`,
+        id: `result:${s.id}`, time, cat: 'result', title: `${EVENT_NAME[s.event as keyof typeof EVENT_NAME] ?? ''} ${s.label} ${TEAM_BY_ID[opp].short}전 ${mine}:${theirs} ${won ? '승리' : '패배'}`,
         body: [`${team.short} ${mine} : ${theirs} ${TEAM_BY_ID[opp].short}`, ...s.games.map((g, n) => `${n + 1}세트 ${TEAM_BY_ID[g.winner].short} 승 · ${fmt(g.duration)} · 킬 ${g.kills[0]}:${g.kills[1]}`)],
         link: { label: '순위 보기', screen: 'competition' },
       })
     }
   })
 
-  const pending = season.stage === 'regular'
-    ? season.regular.find((s) => s.round === season.round && (s.a === userTeam || s.b === userTeam) && !s.winner)
-    : playableNow(season.playoffs).find((s) => s.a === userTeam || s.b === userTeam)
-  if (pending && season.stage !== 'done') {
+  const pending = isStove(season.cal) ? undefined : playableToday(season.cal).find((s) => s.a === userTeam || s.b === userTeam)
+  if (pending) {
     const opp = pending.a === userTeam ? pending.b! : pending.a!
     out.push({
       id: `next:${pending.id}`, time: NOW, cat: 'next', title: `다음 경기: ${TEAM_BY_ID[opp].name}`,
@@ -54,30 +54,39 @@ export function buildInbox(season: Season, userTeam: string, devLog: { id: strin
     const nerf = ch.filter((c) => 'DCBAS'.indexOf(c.to) < 'DCBAS'.indexOf(c.from)).slice(0, 6).map((c) => `${CHAMP_BY_ID[c.champId].name} ${c.from}→${c.to}`)
     const buff = ch.filter((c) => 'DCBAS'.indexOf(c.to) > 'DCBAS'.indexOf(c.from)).slice(0, 6).map((c) => `${CHAMP_BY_ID[c.champId].name} ${c.from}→${c.to}`)
     out.push({
-      id: `patch:${p.id}`, time: (1 + 3 * (k + 1)) * 10 - 5, cat: 'patch', title: `패치 ${p.id} 적용`,
+      id: `patch:${p.id}`, time: 3 * (k + 1) * 10 - 5, cat: 'patch', title: `패치 ${p.id} 적용`,
       body: [p.note, buff.length ? `상향: ${buff.join(', ')}` : '', nerf.length ? `하향: ${nerf.join(', ')}` : ''].filter(Boolean),
       link: { label: '메타/티어', screen: 'meta' },
     })
   })
 
-  if (season.stage !== 'regular') {
-    const top6 = standings(season.regular, TEAMS.map((t) => t.id)).slice(0, 6).map((r) => r.teamId)
-    const q = top6.includes(userTeam)
+  // one message per finished competition: how it ended and what it qualified for
+  for (const e of season.cal.events) {
+    if (!e.result) continue
+    const r = e.result, mine = e.teams.includes(userTeam)
+    const rank = r.placements.indexOf(userTeam)
+    const last = e.series.length ? Math.max(...e.series.map((s) => days.get(s.id) ?? 0)) : 0
     out.push({
-      id: 'playoffs', time: 999, cat: 'league', title: q ? '플레이오프 진출 확정' : '플레이오프 진출 실패',
-      body: [q ? `정규시즌 ${top6.indexOf(userTeam) + 1}위로 플레이오프에 진출했습니다.` : '정규시즌 6위 안에 들지 못했습니다. 남은 경기는 자동으로 진행됩니다.'],
+      id: `event:${e.id}`, time: last * 10 + 5, cat: 'league',
+      title: `${e.name} 종료 — ${TEAM_BY_ID[r.champion].name} 우승${r.champion === userTeam ? ' (우리 팀!)' : ''}`,
+      body: [`우승 ${TEAM_BY_ID[r.champion].name}${r.runnerUp ? ` · 준우승 ${TEAM_BY_ID[r.runnerUp].name}` : ''}`, mine ? (rank >= 0 && rank < 4 ? `우리 팀은 ${rank + 1}위로 마쳤습니다.` : '우리 팀은 4강 이내에 들지 못했습니다.') : '우리 팀은 이 대회에 참가하지 않았습니다.'],
       link: { label: '대회', screen: 'competition' },
     })
   }
+  const act = activeEvent(season.cal)
+  if (!isStove(season.cal) && act.status === 'active' && act.teams.length) {
+    const mine = act.teams.includes(userTeam)
+    out.push({ id: `start:${act.id}`, time: NOW - 2, cat: 'league', title: `${act.name} 시작`, body: [mine ? '우리 팀이 참가합니다.' : '우리 팀은 이 대회에 참가하지 않습니다. 경기는 자동으로 진행됩니다.'], link: { label: '캘린더', screen: 'competition' } })
+  }
   if (season.champion) {
     out.push({
-      id: 'champion', time: NOW - 1, cat: 'league', title: `${TEAM_BY_ID[season.champion].name} 우승`,
+      id: 'champion', time: NOW - 1, cat: 'league', title: `월즈 우승 — ${TEAM_BY_ID[season.champion].name}`,
       body: [season.champion === userTeam ? '우승을 축하합니다!' : `${TEAM_BY_ID[season.champion].name}이(가) 시즌 우승을 차지했습니다.`],
       link: { label: '대회', screen: 'competition' },
     })
   }
   for (const d of devLog.filter((x) => x.year === year)) {
-    out.push({ id: d.id, time: d.round * 10 + 2, cat: 'academy', title: `훈련 리포트 — ${d.round > 18 ? '플레이오프' : `${d.round}라운드`}`, body: d.lines.slice(0, 8), link: { label: '육성 화면', screen: 'academy' } })
+    out.push({ id: d.id, time: (d.round - 1) * 10 + 2, cat: 'academy', title: `훈련 리포트 — ${d.round}일차`, body: d.lines.slice(0, 8), link: { label: '육성 화면', screen: 'academy' } })
   }
   return out.sort((a, b) => b.time - a.time)
 }
