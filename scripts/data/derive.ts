@@ -1,4 +1,5 @@
 // Pure functions: raw scraped data in, player records out. verify.ts re-runs this on the cached raw data and diffs the result.
+import { GAME_RATING_PARAMS, asOfDate, attrsOf, findRating, ovrOf, rate, type PG } from './ratings'
 import { LP_ROLE, LP_TEAM, type GolChamp, type GolRow, type LpChange, type LpGame, type LpPlayer } from './sources'
 
 export type Pos = 'TOP' | 'JGL' | 'MID' | 'ADC' | 'SUP'
@@ -15,6 +16,8 @@ export interface Raw {
   games: Record<string, LpGame[]> // key = Leaguepedia page (games since the season used, or since 2026)
   gol: Record<string, GolRow[]> // key = gol.gg season (S16 = 2026; older seasons only for players without a 2026 record)
   champs: Record<string, GolChamp[]> // key = `${season}:${golId}`
+  /** League-wide per-game rows (LCK + internationals, last three seasons). When present, ratings come from them instead of gol.gg percentiles. */
+  pg?: PG[]
 }
 export const SEASONS = ['S16', 'S15', 'S14']
 export const SEASON_YEAR: Record<string, number> = { S16: 2026, S15: 2025, S14: 2024 }
@@ -193,6 +196,7 @@ export function build(raw: Raw): { players: Built[]; slots: Slot[]; notes: strin
   for (const s of slots) if (s.lp) vol[s.id] = volatility((raw.games[s.lp.page] ?? []).filter((g) => isMajor(g.page)))
   const volPool = (role: Pos) => slots.filter((s) => s.role === role && vol[s.id] != null).map((s) => vol[s.id] as number)
 
+  const rated = raw.pg?.length ? rate(raw.pg, asOfDate(raw.pg), GAME_RATING_PARAMS) : null
   const real: Built[] = []
   for (const s of slots) {
     if (!s.lp) continue
@@ -223,7 +227,16 @@ export function build(raw: Raw): { players: Built[]; slots: Slot[]; notes: strin
     }
     const attrOvr = ATTR_KEYS.reduce((a, k) => a + OVR_W[s.role][k] * attrs[k], 0)
     const winP = 0.5 + (percentile(stats.winRate, pool.map((x) => x.winRate)) - 0.5) * w
-    const overall = Math.round(0.85 * attrOvr + 0.15 * (40 + (toRating(winP) - 40) * level))
+    let overall = Math.round(0.85 * attrOvr + 0.15 * (40 + (toRating(winP) - 40) * level))
+    // ratings from three seasons of per-game data (lane/opponent/team relative, time-decayed, shrunk for small samples) replace the box-score percentiles;
+    // with few games they are blended with the percentile model
+    const r = rated && findRating(rated, s.lp.page, s.role)
+    if (r && r.n >= 6) {
+      const wr = Math.min(1, r.n / 30), ra = attrsOf(r)
+      for (const k of ATTR_KEYS) attrs[k] = Math.round(wr * ra[k] + (1 - wr) * attrs[k])
+      overall = Math.round(wr * ovrOf(r.z) + (1 - wr) * overall)
+      notes.push(`rated ${s.lp.id}: ${overall} from ${Math.round(r.n)} weighted games`)
+    }
 
     const poolAgg: Record<string, PoolEntry> = {}
     for (const c of raw.champs[`${season}:${row.id}`] ?? []) {

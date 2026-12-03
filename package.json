@@ -16,7 +16,8 @@
     "sync-data": "tsx scripts/data/sync.ts",
     "verify-data": "tsx scripts/data/verify.ts",
     "sync-staff": "tsx scripts/data/staff.ts",
-    "sync-draft": "tsx scripts/data/draft-stats.ts"
+    "sync-draft": "tsx scripts/data/draft-stats.ts",
+    "audit-ratings": "tsx scripts/data/audit.ts"
   },
   "dependencies": {
     "react": "^19.3.1",
