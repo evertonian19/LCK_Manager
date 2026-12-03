@@ -1,6 +1,6 @@
 import { allSeries } from '../engine/calendar'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { audio } from '../audio/audio'
+import { audio, banLayers, pickLayers } from '../audio/audio'
 import { laneEdge, synergy } from '../ai/draftBrain'
 import { fillMissingPicks } from '../ai/draftAI'
 import { CHAMPIONS, CHAMP_BY_ID, TEAM_BY_ID } from '../data'
@@ -156,7 +156,16 @@ export function DraftScreen() {
         const champId = s.kind === 'ban' ? bans[bans.length - 1] : picks[picks.length - 1]
         setFx({ key: d.step, kind: s.kind, side: s.side, slot: (s.kind === 'ban' ? bans.length : picks.length) - 1, champId })
         if (s.kind === 'pick') setLastPick(champId)
-        audio.sfx(s.kind === 'ban' ? 'ban' : 'pickIn')
+        const ally = s.side === userSide
+        if (s.kind === 'ban') { audio.sfx(ally ? 'banAlly' : 'banEnemy'); audio.champ('ban', champId) }
+        else {
+          // the client's left side is your team: first pick / double pick / single pick; the enemy side has one sound
+          const before = DRAFT_ORDER.slice(0, p.step)
+          const first = !before.some((x) => x.kind === 'pick')
+          const dbl = before.length > 0 && before[before.length - 1].kind === 'pick' && before[before.length - 1].side === s.side
+          audio.sfx(!ally ? 'pickRight' : first ? 'pickLeftFirst' : dbl ? 'pickLeftDouble' : 'pickLeft')
+          audio.champ('sfx', champId); audio.champ('choose', champId)
+        }
       } else {
         setFx(null)
         if (s.side === userSide) setToast('시간 초과 — 선택하지 못하고 넘어갑니다')
@@ -172,13 +181,32 @@ export function DraftScreen() {
   }, [fx])
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 2000); return () => clearTimeout(t) }, [toast])
 
+  // music and phase sounds follow the client: planning track -> ban layers -> pick layers -> finalization
+  const musicInit = useRef(false)
+  useEffect(() => {
+    const before = DRAFT_ORDER.slice(0, d.step)
+    const bansDone = before.filter((x) => x.kind === 'ban').length, picksDone = before.filter((x) => x.kind === 'pick').length
+    const cur = DRAFT_ORDER[d.step]
+    const prevKind = d.step > 0 ? DRAFT_ORDER[d.step - 1].kind : null
+    if (!musicInit.current) { musicInit.current = true; audio.sfx('toBanTrans') }
+    if (isDone(d)) { audio.sfx('toPickTrans'); audio.playFinalization(); return }
+    if (cur.kind === 'ban') {
+      audio.setMusic(`ban:${bansDone}`, banLayers(bansDone))
+      if (prevKind !== 'ban') audio.sfx('banIntro')
+    } else {
+      audio.setMusic(`pick:${picksDone}`, pickLayers(picksDone))
+      if (picksDone === 0) audio.sfx('toPickTrans')
+      if (prevKind !== 'pick') audio.sfx('pickIntro')
+    }
+  }, [d.step]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // timer: resets on every step; the user's timeout skips the step
   useEffect(() => {
     if (done) return
     deadline.current = Date.now() + DURATION * 1000
     lastTick.current = -1
     setLeft(DURATION)
-    if (myTurn) audio.sfx('turn')
+    if (myTurn) audio.sfx(step!.kind === 'ban' ? 'yourBan' : 'yourPick')
     const id = setInterval(() => {
       const rem = Math.max(0, (deadline.current - Date.now()) / 1000)
       setLeft(rem)
@@ -207,9 +235,9 @@ export function DraftScreen() {
     .sort((a, b) => TIER_SCORE[tierOf(patch, b.id)] - TIER_SCORE[tierOf(patch, a.id)] || a.name.localeCompare(b.name, 'ko')), [tab, q, patch])
 
   const onSwap = (i: number) => {
-    if (swapFrom === null) { audio.sfx('select'); setSwapFrom(i); return }
+    if (swapFrom === null) { audio.sfx('click'); setSwapFrom(i); return }
     if (swapFrom !== i) {
-      audio.sfx('lock')
+      audio.sfx('swap')
       setDraft(swapAction(d, userSide, swapFrom, i, mine))
       setSwapped([swapFrom, i]); setTimeout(() => setSwapped([]), 700)
     }
@@ -223,7 +251,7 @@ export function DraftScreen() {
   }, [swapFrom])
   const confirm = () => {
     if (!sel || !myTurn) return
-    audio.sfx('lock')
+    audio.sfx(step?.kind === 'ban' ? 'banClick' : 'lockin')
     setDraft(applyAction(d, sel))
   }
   const ready = done && d.picks.blue.length === 5 && d.picks.red.length === 5
@@ -284,7 +312,7 @@ export function DraftScreen() {
       <div className={`bc-picker ${pickerOpen ? 'open' : ''}`} aria-hidden={!pickerOpen}>
         <div className="mb-2 flex flex-wrap items-center gap-2">
           {TABS.map((t) => (
-            <button key={t} onClick={() => { audio.sfx('select'); setTab(t) }} className={`cs-tab ${tab === t ? 'on' : ''}`}>{t === 'ALL' ? '전체' : ROLE_KO[t]}</button>
+            <button key={t} onClick={() => { audio.sfx('click'); setTab(t) }} className={`cs-tab ${tab === t ? 'on' : ''}`}>{t === 'ALL' ? '전체' : ROLE_KO[t]}</button>
           ))}
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="챔피언 검색" className="cs-search ml-auto" />
         </div>
@@ -293,7 +321,7 @@ export function DraftScreen() {
             const off = taken.has(c.id)
             const mm = banPhase ? 0 : mine.reduce((m, p) => Math.max(m, p.pool[c.id] ?? 0), 0)
             return (
-              <button key={c.id} disabled={off || !myTurn} onMouseEnter={() => setHover(c.id)} onMouseLeave={() => setHover(null)} title={mm ? `${c.name} · 내 선수 최고 숙련도 ${mm}` : c.name} onClick={() => { audio.sfx('select'); setSel(c.id) }} className={`champ-tile ${sel === c.id ? 'sel' : ''}`}>
+              <button key={c.id} disabled={off || !myTurn} onMouseEnter={() => { if (!off && myTurn) audio.sfx('hover'); setHover(c.id) }} onMouseLeave={() => setHover(null)} title={mm ? `${c.name} · 내 선수 최고 숙련도 ${mm}` : c.name} onClick={() => { audio.sfx('click'); setSel(c.id) }} className={`champ-tile ${sel === c.id ? 'sel' : ''}`}>
                 <ChampIcon id={c.id} size={52} />
                 <span className="absolute right-1 top-1"><TierBadge tier={tierOf(patch, c.id)} /></span>
                 {mm > 0 && <span className={`mastery ${mm >= 85 ? 'hi' : mm >= 70 ? 'mid' : 'lo'}`} />}

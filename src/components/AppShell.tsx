@@ -27,7 +27,7 @@ export function useContinue() {
   const { season, userTeam, startNext, simulateRest, nextSeason } = useGame()
   if (!season || !userTeam) return null
   const act = nextAction(season, userTeam)
-  const run = () => { audio.sfx('lock'); if (act.kind === 'match') startNext(); else if (act.kind === 'sim') simulateRest(); else nextSeason() }
+  const run = () => { audio.sfx('lockin'); if (act.kind === 'match') startNext(); else if (act.kind === 'sim') simulateRest(); else nextSeason() }
   return { act, run }
 }
 
@@ -54,7 +54,7 @@ export function AppShell({ children, crumb }: { children: ReactNode; crumb?: str
             <div key={gi} className="lol-side-group">
               {g.title && <p>{g.title}</p>}
               {g.items.map((i) => (
-                <button key={i.id} className={`lol-side-item ${active === i.id ? 'on' : ''}`} onClick={() => { audio.sfx('select'); go(i.id) }} title={i.label}>
+                <button key={i.id} className={`lol-side-item ${active === i.id ? 'on' : ''}`} onClick={() => { audio.sfx('click'); go(i.id) }} title={i.label}>
                   <span className="ico"><NavIcon id={i.id} /></span><span className="lbl">{i.label}</span>
                   {i.id === 'inbox' && unread > 0 && <span className="badge">{unread}</span>}
                 </button>

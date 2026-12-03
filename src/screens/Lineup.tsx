@@ -46,8 +46,7 @@ export function Lineup({ blueId, redId, d, preview, wins, patchId, onStart }: {
     return { blue: by('blue'), red: by('red') }
   }, [preview])
   const rotation = useMemo(() => ROLE_ORDER.flatMap((_, i) => [parts.blue[i], parts.red[i]]).filter(Boolean), [parts])
-  const go = () => { if (started.current) return; started.current = true; audio.sfx('lock'); onStart() }
-  useEffect(() => { audio.sfx('pickIn') }, [])
+  const go = () => { if (started.current) return; started.current = true; audio.sfx('lockin'); onStart() }
   useEffect(() => {
     const t = setInterval(() => setLeft((l) => l - 1), 1000)
     return () => clearInterval(t)
@@ -60,7 +59,7 @@ export function Lineup({ blueId, redId, d, preview, wins, patchId, onStart }: {
     if (talk || !mine) return
     const mySide: Side = userTeam === blueId ? 'blue' : 'red'
     const o = preTalk(parts[mySide].map((p) => ({ id: p.playerId, ign: p.ign })), kind, coachOf(userTeam), new Rng((live?.gameSeed ?? 1) + 99))
-    applyPre(o); setTalk({ kind, o }); audio.sfx('select')
+    applyPre(o); setTalk({ kind, o }); audio.sfx('click')
   }
   const Team = ({ id, side }: { id: string; side: Side }) => (
     <div className={`lu-team ${side}`} style={{ ['--tc' as string]: TEAM_BY_ID[id].color }}>

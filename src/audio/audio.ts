@@ -1,26 +1,71 @@
-// Audio manager. Plays optional real files from /audio/*.mp3 (user-supplied, gitignored);
-// when a file is missing it falls back to sounds synthesized with WebAudio so the game always has sound.
-export type SfxName = 'ban' | 'pick' | 'lock' | 'turn' | 'tick' | 'select' | 'pickIn'
-const FILES: Record<'bgm' | SfxName, string> = {
-  bgm: '/audio/champselect.mp3', ban: '/audio/ban.mp3', pick: '/audio/pick.mp3', lock: '/audio/lock.mp3',
-  turn: '/audio/turn.mp3', tick: '/audio/tick.mp3', select: '/audio/select.mp3', pickIn: '/audio/pickin.mp3',
-}
-const STORE = 'lck-manager-audio-v1'
+// Audio manager: plays the real League of Legends champ-select sounds (downloaded locally with `npm run fetch-audio` into public/audio, gitignored).
+// There are deliberately no synthesized fallbacks: when a file is missing nothing plays, and `audio.hasFiles === false` tells the UI to show the fetch hint.
+// The music layering and volumes mirror the League client (rcp-fe-lol-champ-select): a master base layer plus intensity layers that are added as
+// more bans/picks are locked in.
 
+export type SfxName =
+  | 'banIntro' | 'pickIntro' | 'yourBan' | 'yourPick' | 'banAlly' | 'banEnemy' | 'pickLeftFirst' | 'pickLeft' | 'pickLeftDouble' | 'pickRight'
+  | 'lockin' | 'lockinHover' | 'tick' | 'tickSmall' | 'hover' | 'click' | 'swap' | 'swapOk' | 'banClick' | 'toBanTrans' | 'toPickTrans'
+
+const CS = '/audio/cs/'
+export const SFX_FILE: Record<SfxName, string> = {
+  banIntro: 'sfx-cs-draft-ban-ring-intro', pickIntro: 'sfx-cs-draft-pick-intro',
+  yourBan: 'sfx-cs-draft-notif-yourban', yourPick: 'sfx-cs-draft-notif-yourpick',
+  banAlly: 'sfx-cs-draft-ban-your-team', banEnemy: 'sfx-cs-draft-ban-enemy-team',
+  pickLeftFirst: 'sfx-cs-draft-left-first-pick', pickLeft: 'sfx-cs-draft-left-pick-single', pickLeftDouble: 'sfx-cs-draft-left-pick-double', pickRight: 'sfx-cs-draft-right-pick-single',
+  lockin: 'sfx-cs-lockin-button-click', lockinHover: 'sfx-cs-lockin-button-hover', tick: 'sfx-cs-timer-tick', tickSmall: 'sfx-cs-timer-tick-small',
+  hover: 'sfx-uikit-grid-hover', click: 'sfx-uikit-grid-click', swap: 'sfx-cs-button-swap-click', swapOk: 'sfx-cs-notif-swaprequest-accepted',
+  banClick: 'sfx-cs-draft-ban-button-click',
+  toBanTrans: 'music-cs-draft-pickintent-to-ban-trans-01', toPickTrans: 'music-cs-draft-ban-to-pick-trans-01',
+}
+
+export interface Layer { file: string; vol: number; delay?: number }
+const M = (n: string) => `music-cs-draft-${n}`
+const V1 = 0.185, V2 = 0.2775, V3 = 0.37 // the client's three intensity steps
+
+/** Layers for the lobby / team select (the client's planning phase). */
+export const planningLayers = (): Layer[] => [{ file: M('pickintent-01'), vol: 0.37 }]
+
+/** Intensity layer volume: V1 once `t[0]` actions are done, V2 from `t[1]`, V3 from `t[2]` (values read from the client's draft music code). */
+const step = (done: number, t: [number, number, number]) => (done >= t[2] ? V3 : done >= t[1] ? V2 : done >= t[0] ? V1 : 0)
+
+/** Ban phase: base layer (starts 1578 ms in) plus intensity layers 01/02 as bans are completed. */
+export function banLayers(done: number): Layer[] {
+  const l: Layer[] = [{ file: M('ban-base-layer-01'), vol: 0.37, delay: 1578 }]
+  const a = step(done, [1, 2, 3]), b = step(done, [2, 3, 4])
+  if (a) l.push({ file: M('ban-intensity-layer-01'), vol: a })
+  if (b) l.push({ file: M('ban-intensity-layer-02'), vol: b })
+  return l
+}
+
+/** Pick phase: base layer plus intensity layers 01-04 that fade in as picks are completed (0..10). */
+export function pickLayers(done: number): Layer[] {
+  const l: Layer[] = [{ file: M('pick-base-layer-01'), vol: 0.37 }]
+  const T: [string, [number, number, number]][] = [['01', [1, 3, 5]], ['02', [2, 4, 6]], ['03', [4, 6, 7]], ['04', [6, 7, 8]]]
+  for (const [n, t] of T) { const v = step(done, t); if (v) l.push({ file: M(`pick-intensity-layer-${n}`), vol: v }) }
+  return l
+}
+
+const FINAL = M('finalization-60sec-01')
+const STORE = 'lck-manager-audio-v1'
 type Listener = () => void
+interface Playing { src: AudioBufferSourceNode; gain: GainNode }
 
 class AudioManager {
   private ctx: AudioContext | null = null
   private master: GainNode | null = null
-  private buffers: Partial<Record<keyof typeof FILES, AudioBuffer | null>> = {}
-  private bgmNodes: { stop: () => void } | null = null
-  private chordTimer: ReturnType<typeof setInterval> | null = null
-  private wantBgm = false
+  private musicBus: GainNode | null = null
+  private buffers = new Map<string, Promise<AudioBuffer | null>>()
+  private playing = new Map<string, Playing>()
+  private masterStart = 0
+  private want: { key: string; layers: Layer[] } | null = null
   private listeners = new Set<Listener>()
   volume = 0.5
   muted = false
+  /** null = nothing tried yet, true = a real file loaded, false = every attempt so far hit a missing file. */
+  hasFiles: boolean | null = null
   /** Counters for tests/debugging. */
-  stats = { unlocked: false, sfx: 0, bgmStarts: 0, bgmSource: 'none' as 'none' | 'file' | 'synth', lastSfx: '' as string, lastSfxSource: '' as string }
+  stats = { unlocked: false, sfx: 0, lastSfx: '', musicKey: '', layers: [] as string[], played: [] as string[] }
 
   constructor() {
     try {
@@ -42,10 +87,12 @@ class AudioManager {
       this.master = this.ctx.createGain()
       this.master.gain.value = this.muted ? 0 : this.volume
       this.master.connect(this.ctx.destination)
+      this.musicBus = this.ctx.createGain()
+      this.musicBus.connect(this.master)
       this.stats.unlocked = true
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume()
-    if (this.wantBgm && !this.bgmNodes) void this.startBgm()
+    if (this.want && !this.playing.size) this.applyMusic()
   }
 
   setVolume(v: number) { this.volume = Math.max(0, Math.min(1, v)); this.applyGain(); this.save(); this.emit() }
@@ -54,124 +101,100 @@ class AudioManager {
     if (this.master && this.ctx) this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime, 0.03)
   }
 
-  // ----- user-supplied files -----
-  private async load(key: keyof typeof FILES): Promise<AudioBuffer | null> {
-    if (key in this.buffers) return this.buffers[key] ?? null
-    this.buffers[key] = null
-    try {
-      const res = await fetch(FILES[key])
-      // the dev server answers missing files with index.html (200), so check the content type
-      if (!res.ok || !(res.headers.get('content-type') ?? '').startsWith('audio')) return null
-      const buf = await this.ctx!.decodeAudioData(await res.arrayBuffer())
-      this.buffers[key] = buf
-      return buf
-    } catch { return null }
-  }
-
-  // ----- BGM -----
-  playBgm() { this.wantBgm = true; if (this.ctx && !this.bgmNodes) void this.startBgm() }
-  stopBgm() {
-    this.wantBgm = false
-    this.bgmNodes?.stop(); this.bgmNodes = null
-    if (this.chordTimer) { clearInterval(this.chordTimer); this.chordTimer = null }
-    this.stats.bgmSource = 'none'
-  }
-
-  private async startBgm() {
-    const ctx = this.ctx!, master = this.master!
-    if (this.bgmNodes) return
-    this.bgmNodes = { stop: () => {} } // claim the slot while loading
-    const buf = await this.load('bgm')
-    if (!this.wantBgm) { this.bgmNodes = null; return }
-    this.stats.bgmStarts++
-    if (buf) {
-      const src = ctx.createBufferSource(), g = ctx.createGain()
-      src.buffer = buf; src.loop = true; g.gain.value = 0.9
-      src.connect(g).connect(master); src.start()
-      this.bgmNodes = { stop: () => { try { src.stop() } catch { /* already stopped */ } } }
-      this.stats.bgmSource = 'file'
-      return
+  private load(url: string): Promise<AudioBuffer | null> {
+    let p = this.buffers.get(url)
+    if (!p) {
+      p = (async () => {
+        try {
+          const res = await fetch(url)
+          // the dev server answers missing files with index.html (200), so check the content type
+          if (!res.ok || !(res.headers.get('content-type') ?? '').startsWith('audio')) { if (this.hasFiles === null) { this.hasFiles = false; this.emit() } return null }
+          const buf = await this.ctx!.decodeAudioData(await res.arrayBuffer())
+          if (!this.hasFiles) { this.hasFiles = true; this.emit() }
+          return buf
+        } catch { return null }
+      })()
+      this.buffers.set(url, p)
     }
-    // synthesized ambient pad: Am - F - C - G, 8 s per chord, with a low drone
-    const bus = ctx.createGain(); bus.gain.value = 0.55
-    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1400
-    bus.connect(lp).connect(master)
-    const chords = [[110, 220, 261.63, 329.63], [87.31, 174.61, 261.63, 349.23], [130.81, 196, 261.63, 329.63], [98, 196, 246.94, 293.66]]
-    let i = 0
-    const live: OscillatorNode[] = []
-    const playChord = () => {
-      const t0 = ctx.currentTime, dur = 8.5
-      for (const f of chords[i++ % chords.length]) {
-        for (const det of [-4, 4]) {
-          const o = ctx.createOscillator(), g = ctx.createGain()
-          o.type = f < 140 ? 'sine' : 'triangle'; o.frequency.value = f; o.detune.value = det
-          g.gain.setValueAtTime(0.0001, t0)
-          g.gain.linearRampToValueAtTime(0.07, t0 + 3)
-          g.gain.linearRampToValueAtTime(0.0001, t0 + dur)
-          o.connect(g).connect(bus); o.start(t0); o.stop(t0 + dur + 0.1)
-          live.push(o)
-        }
-      }
-      // soft pulse like a distant heartbeat
-      const k = ctx.createOscillator(), kg = ctx.createGain()
-      k.type = 'sine'; k.frequency.setValueAtTime(70, t0); k.frequency.exponentialRampToValueAtTime(40, t0 + 0.4)
-      kg.gain.setValueAtTime(0.0001, t0); kg.gain.linearRampToValueAtTime(0.12, t0 + 0.02); kg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.6)
-      k.connect(kg).connect(bus); k.start(t0); k.stop(t0 + 0.7)
-    }
-    playChord()
-    this.chordTimer = setInterval(playChord, 8000)
-    this.bgmNodes = { stop: () => { bus.gain.setTargetAtTime(0, ctx.currentTime, 0.3); live.forEach((o) => { try { o.stop(ctx.currentTime + 1) } catch { /* ended */ } }) } }
-    this.stats.bgmSource = 'synth'
+    return p
   }
 
-  // ----- SFX -----
-  sfx(name: SfxName) {
+  // ----- music -----
+  /** Switch the looping music to exactly this set of layers. Layers share one clock so they stay in sync; removed layers fade out. */
+  setMusic(key: string, layers: Layer[]) {
+    this.want = { key, layers }
+    this.stats.musicKey = key; this.stats.layers = layers.map((l) => `${l.file}@${l.vol}`)
+    if (this.ctx) this.applyMusic()
+  }
+  stopMusic() {
+    this.want = null
+    this.stats.musicKey = ''; this.stats.layers = []
+    if (this.ctx) this.applyMusic()
+  }
+
+  private applyMusic() {
+    const ctx = this.ctx!, bus = this.musicBus!
+    const want = new Map((this.want?.layers ?? []).map((l) => [l.file, l]))
+    const t = ctx.currentTime
+    for (const [file, p] of [...this.playing]) {
+      if (want.has(file)) continue
+      p.gain.gain.cancelScheduledValues(t); p.gain.gain.setTargetAtTime(0, t, 0.25)
+      setTimeout(() => { try { p.src.stop() } catch { /* ended */ } }, 1500)
+      this.playing.delete(file)
+    }
+    for (const l of want.values()) {
+      const cur = this.playing.get(l.file)
+      if (cur) { cur.gain.gain.cancelScheduledValues(t); cur.gain.gain.setTargetAtTime(l.vol, t, 0.4); continue }
+      const key = this.want!.key
+      void this.load(`${CS}${l.file}.ogg`).then((buf) => {
+        const now = this.want
+        if (!buf || !now || now.key !== key || this.playing.has(l.file)) return
+        const target = now.layers.find((x) => x.file === l.file)
+        if (!target) return
+        const g = ctx.createGain(); g.gain.value = 0
+        const src = ctx.createBufferSource(); src.buffer = buf; src.loop = l.file !== FINAL
+        src.connect(g).connect(bus)
+        const at = ctx.currentTime, empty = this.playing.size === 0
+        if (empty) this.masterStart = at + (l.delay ?? 0) / 1000
+        const offset = src.loop ? Math.max(0, (at - this.masterStart) % buf.duration) : 0
+        src.start(empty ? this.masterStart : at, offset)
+        g.gain.setTargetAtTime(target.vol, at, 0.5)
+        this.playing.set(l.file, { src, gain: g })
+        this.stats.played.push(l.file)
+      })
+    }
+  }
+  /** Finalization (line-up) music plays once; the client starts it at 60 minus the time remaining, so a short offset is normal. */
+  playFinalization(offset = 0) {
+    this.setMusic('finalization', [{ file: FINAL, vol: 0.37 }])
+    void offset
+  }
+  private duck(seconds: number) {
+    if (!this.ctx || !this.musicBus) return
+    const t = this.ctx.currentTime, g = this.musicBus.gain
+    g.cancelScheduledValues(t); g.setTargetAtTime(0.45, t, 0.05); g.setTargetAtTime(1, t + seconds, 0.4)
+  }
+
+  // ----- one-shots -----
+  private shot(url: string, vol: number, duck = 0) {
     if (!this.ctx || !this.master) return
-    this.stats.sfx++; this.stats.lastSfx = name
-    void this.load(name).then((buf) => {
-      const ctx = this.ctx!, master = this.master!
-      if (buf) {
-        const s = ctx.createBufferSource(); s.buffer = buf; s.connect(master); s.start()
-        this.stats.lastSfxSource = 'file'
-        return
-      }
-      this.stats.lastSfxSource = 'synth'
-      this.synth(name, ctx, master)
+    void this.load(url).then((buf) => {
+      if (!buf) return
+      const g = this.ctx!.createGain(); g.gain.value = vol
+      const s = this.ctx!.createBufferSource(); s.buffer = buf; s.connect(g).connect(this.master!); s.start()
+      this.stats.played.push(url.split('/').pop()!.replace('.ogg', ''))
+      if (duck) this.duck(Math.min(duck, buf.duration))
     })
   }
-
-  private synth(name: SfxName, ctx: AudioContext, out: AudioNode) {
-    const t = ctx.currentTime
-    const tone = (type: OscillatorType, f0: number, f1: number, dur: number, vol: number, delay = 0) => {
-      const o = ctx.createOscillator(), g = ctx.createGain()
-      o.type = type; o.frequency.setValueAtTime(f0, t + delay); o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + delay + dur)
-      g.gain.setValueAtTime(0.0001, t + delay); g.gain.linearRampToValueAtTime(vol, t + delay + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + delay + dur)
-      o.connect(g).connect(out); o.start(t + delay); o.stop(t + delay + dur + 0.05)
-    }
-    const noise = (dur: number, vol: number, freq: number, q = 1, delay = 0) => {
-      const n = Math.floor(ctx.sampleRate * dur), b = ctx.createBuffer(1, n, ctx.sampleRate), d = b.getChannelData(0)
-      for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n)
-      const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain()
-      s.buffer = b; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q; g.gain.value = vol
-      s.connect(f).connect(g).connect(out); s.start(t + delay)
-    }
-    switch (name) {
-      case 'ban': // metallic downward slash plus a dull impact
-        noise(0.35, 0.5, 3200, 2); tone('sawtooth', 900, 120, 0.4, 0.18); tone('square', 180, 50, 0.5, 0.2, 0.05); break
-      case 'pick': // rising bell chord and a low thump
-        tone('sine', 220, 40, 0.5, 0.35); tone('triangle', 523.25, 523.25, 0.9, 0.15, 0.03); tone('triangle', 659.25, 659.25, 0.9, 0.12, 0.08); tone('triangle', 783.99, 783.99, 1.1, 0.12, 0.13); break
-      case 'pickIn': // sweeping whoosh into a bright, resonant hit
-        noise(0.55, 0.32, 900, 0.8); tone('sawtooth', 140, 520, 0.5, 0.1); tone('sine', 110, 40, 0.7, 0.4, 0.38)
-        tone('triangle', 523.25, 523.25, 1.1, 0.14, 0.4); tone('triangle', 783.99, 783.99, 1.3, 0.13, 0.45); tone('sine', 1046.5, 1046.5, 1.4, 0.08, 0.5); break
-      case 'lock': // short click then bright chime
-        noise(0.05, 0.3, 4000, 1); tone('sine', 880, 880, 0.35, 0.18, 0.02); tone('sine', 1318.5, 1318.5, 0.6, 0.12, 0.06); break
-      case 'turn': // your turn
-        tone('sine', 660, 660, 0.18, 0.16); tone('sine', 880, 880, 0.3, 0.16, 0.12); break
-      case 'tick':
-        tone('sine', 1000, 900, 0.06, 0.1); break
-      case 'select':
-        tone('triangle', 440, 660, 0.12, 0.12); noise(0.06, 0.12, 2500, 1); break
-    }
+  sfx(name: SfxName, vol = 1) {
+    if (!this.ctx || !this.master) return
+    this.stats.sfx++; this.stats.lastSfx = name
+    this.shot(`${CS}${SFX_FILE[name]}.ogg`, vol)
+  }
+  /** A champion's own voice in champ select ("choose" on pick, "ban" on ban, "sfx" = its pick sound effect). */
+  champ(kind: 'choose' | 'ban' | 'sfx', champId: string, vol = 1) {
+    this.stats.lastSfx = `${kind}:${champId}`
+    this.shot(`/audio/champ/${kind}/${champId}.ogg`, vol, 2.5)
   }
 }
 

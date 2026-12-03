@@ -14,6 +14,7 @@ export function AudioToggle({ inline = false }: { inline?: boolean }) {
       <button aria-label={audio.muted ? '소리 켜기' : '소리 끄기'} onClick={() => { audio.unlock(); audio.setMuted(!audio.muted) }} onContextMenu={(e) => { e.preventDefault(); setOpen((o) => !o) }} className="text-lg leading-none" title="클릭: 음소거 / 우클릭: 볼륨">
         {audio.muted || audio.volume === 0 ? '🔇' : '🔊'}
       </button>
+      {audio.hasFiles === false && <span className="text-[11px] text-[#e0a050]" title="롤 클라이언트 원본 사운드가 없어 소리가 나지 않습니다">터미널에서 npm run fetch-audio</span>}
       <button aria-label="볼륨 조절" onClick={() => setOpen((o) => !o)} className="text-xs text-[#a09b8c]">{open ? '닫기' : '볼륨'}</button>
     </div>
   )

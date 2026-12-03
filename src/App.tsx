@@ -15,7 +15,7 @@ import { CalendarScreen } from './screens/Calendar'
 import { TeamSelect } from './screens/TeamSelect'
 import { useGame } from './store/gameStore'
 import { useEffect } from 'react'
-import { audio } from './audio/audio'
+import { audio, planningLayers } from './audio/audio'
 import { AudioToggle } from './components/AudioToggle'
 import { SHELL_SCREENS } from './store/gameStore'
 
@@ -30,8 +30,9 @@ export default function App() {
   }, [])
   // Draft music plays on the team-select and draft screens only.
   useEffect(() => {
-    if (screen === 'title' || screen === 'draft') audio.playBgm()
-    else audio.stopBgm()
+    // the draft screen drives its own layered music; the title screen plays the client's planning-phase track
+    if (screen === 'title') audio.setMusic('planning', planningLayers())
+    else if (screen !== 'draft') audio.stopMusic()
   }, [screen])
   // the shell has its own audio control in the sidebar
   return <><Screens screen={screen} season={season} live={live ?? wrap} result={result} />{!SHELL_SCREENS.includes(screen) && <AudioToggle />}</>

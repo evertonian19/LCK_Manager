@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { DDRAGON_VERSION, TEAM_BY_ID } from '../data'
-import { audio } from '../audio/audio'
 import { CondMeter } from '../components/Condition'
 import { ChampIcon, TeamBadge } from '../components/Portraits'
 import { GoldGraph } from '../components/GoldGraph'
@@ -51,7 +50,6 @@ export function MatchScreen() {
   const timeRef = useRef(0)
   const evPtr = useRef(0)
   const firstBlood = useRef(false)
-  const lastSfx = useRef(0)
   const [, force] = useState(0)
   const [playing, setPlaying] = useState(true)
   const [speed, setSpeed] = useState(1)
@@ -73,7 +71,6 @@ export function MatchScreen() {
       }
       if (pick) {
         setBanner({ key: evPtr.current, text: pick.text, side: pick.side, epic: ['baron', 'elder', 'nexus', 'inhib', 'steal'].includes(pick.type) })
-        if (now - lastSfx.current > 1500) { lastSfx.current = now; audio.sfx(['baron', 'elder', 'nexus', 'steal'].includes(pick.type) ? 'pick' : 'lock') }
       }
       if (now - lastUi > 200) { lastUi = now; force((x) => x + 1) }
       raf = requestAnimationFrame(loop)

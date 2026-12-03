@@ -20,12 +20,12 @@ export function TeamSelect() {
   const ovr = Math.round(players.reduce((a, p) => a + p.overall, 0) / players.length)
   const unsure = players.some((p) => !p.confirmed)
 
-  const pick = (i: number) => { if (locking) return; audio.sfx('select'); setIdx(i); setProfile(null) }
+  const pick = (i: number) => { if (locking) return; audio.sfx('click'); setIdx(i); setProfile(null) }
   const lockIn = () => {
     if (locking) return
     if (season && !confirm('새 게임을 시작하면 기존 저장이 지워집니다. 계속할까요?')) return
     setLocking(true)
-    audio.unlock(); audio.sfx('lock'); setTimeout(() => audio.sfx('pick'), 120)
+    audio.unlock(); audio.sfx('lockin')
     setTimeout(() => newGame(team.id), 900)
   }
   useEffect(() => {
@@ -61,7 +61,7 @@ export function TeamSelect() {
           </div>
           <div className="relative mt-5 grid grid-cols-5 gap-3">
             {players.map((p) => (
-              <button key={p.id} onClick={() => { audio.sfx('select'); setProfile(profile === p.id ? null : p.id) }} className={`player-card px-2 pb-3 pt-3 ${profile === p.id ? 'sel' : ''}`}>
+              <button key={p.id} onClick={() => { audio.sfx('click'); setProfile(profile === p.id ? null : p.id) }} className={`player-card px-2 pb-3 pt-3 ${profile === p.id ? 'sel' : ''}`}>
                 <div className="flex justify-center"><PlayerAvatar playerId={p.id} size={64} /></div>
                 <p className="mt-2 truncate text-base font-bold text-[#f0e6d2]">{p.ign}</p>
                 <p className="text-[11px] text-[#a09b8c]">{ROLE_KO[p.role]}{!p.confirmed ? ' · 미확정' : ''}</p>
