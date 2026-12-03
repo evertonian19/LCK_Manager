@@ -59,6 +59,8 @@ export interface Player {
   /** Generated prospect, not a real person. */
   virtual?: boolean
   realName?: string | null
+  /** Home league of an international player (absent = LCK). */
+  region?: 'LCK' | 'LPL' | 'LEC' | 'LCP' | 'LTA'
 }
 
 export interface CoachAttrs { leadership: number; motivation: number; tactics: number; development: number; discipline: number }
@@ -70,7 +72,7 @@ export interface Coach {
   attrs: CoachAttrs
 }
 
-export interface Team { id: string; name: string; short: string; color: string; roster: string[] }
+export interface Team { id: string; name: string; short: string; color: string; roster: string[]; /** Absent = LCK. */ region?: 'LCK' | 'LPL' | 'LEC' | 'LCP' | 'LTA' }
 
 export interface Patch {
   id: string; note: string; tiers: Record<string, Tier>

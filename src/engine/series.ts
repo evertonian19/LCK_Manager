@@ -1,4 +1,4 @@
-import { PLAYERS } from '../data'
+import { INTL_PLAYERS, PLAYERS, TEAM_BY_ID } from '../data'
 import { aiChoose } from '../ai/draftAI'
 import { DRAFT_ORDER, applyAction, isDone, lockAfterGame, newDraft, slotPlayers, type DraftState } from './draft'
 import { applyGame, readinessMap, type CondMap } from './condition'
@@ -7,7 +7,7 @@ import { simulateMatch, type MatchResult, type MatchSetup, type PartResult } fro
 import { Rng } from './rng'
 import type { Patch, Player, Side } from '../types'
 
-export const rosterOf = (teamId: string): Player[] => PLAYERS.filter((p) => p.team === teamId)
+export const rosterOf = (teamId: string): Player[] => (TEAM_BY_ID[teamId]?.region && TEAM_BY_ID[teamId].region !== 'LCK' ? INTL_PLAYERS : PLAYERS).filter((p) => p.team === teamId)
 
 export interface GameSummary {
   blueTeam: string; redTeam: string; winner: string; winnerSide: Side; duration: number

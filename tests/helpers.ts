@@ -1,11 +1,12 @@
-import { PATCHES, PLAYERS } from '../src/data'
+import { PATCHES } from '../src/data'
+import { rosterOf } from '../src/engine/series'
 import { aiChoose } from '../src/ai/draftAI'
 import { DRAFT_ORDER, applyAction, assignRoles, isDone, newDraft } from '../src/engine/draft'
 import { simulateMatch, type MatchResult, type MatchSetup } from '../src/engine/matchSim'
 import { Rng } from '../src/engine/rng'
 import type { Side } from '../src/types'
 
-export const roster = (t: string) => PLAYERS.filter((p) => p.team === t)
+export const roster = (t: string) => rosterOf(t)
 
 /** AI-drafted game between two teams; `extra` adds condition / focus to the match setup. */
 export function playGame(blueId: string, redId: string, seed: number, extra: Partial<Pick<MatchSetup, 'condition' | 'focus'>> = {}): MatchResult {

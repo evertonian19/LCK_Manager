@@ -16,6 +16,7 @@
     "sync-data": "tsx scripts/data/sync.ts",
     "verify-data": "tsx scripts/data/verify.ts",
     "sync-staff": "tsx scripts/data/staff.ts",
+    "sync-intl": "tsx scripts/data/intl.ts",
     "sync-draft": "tsx scripts/data/draft-stats.ts",
     "audit-ratings": "tsx scripts/data/audit.ts"
   },

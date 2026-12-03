@@ -1,4 +1,4 @@
-import { PLAYERS } from '../data'
+import { INTL_PLAYERS, PLAYERS } from '../data'
 import type { Side } from '../types'
 import type { PartResult } from './matchSim'
 
@@ -16,7 +16,7 @@ export const readiness = (c: Cond) => clamp(c.value + c.morale * 4, 0, 100)
 /** Readiness per player id for the given teams. */
 export function readinessMap(map: CondMap, teamIds: string[]): Record<string, number> {
   const out: Record<string, number> = {}
-  for (const p of PLAYERS) if (teamIds.includes(p.team)) out[p.id] = readiness(condOf(map, p.id))
+  for (const p of [...PLAYERS, ...INTL_PLAYERS]) if (teamIds.includes(p.team)) out[p.id] = readiness(condOf(map, p.id))
   return out
 }
 
