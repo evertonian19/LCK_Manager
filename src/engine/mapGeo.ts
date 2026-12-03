@@ -74,3 +74,17 @@ export const OBJ_POS = { dragon: fromGame([9866, 4414]), baron: fromGame([5007, 
 const JUNGLE_BLUE: XY[] = ([[3821, 7901], [2112, 8372], [3800, 6500], [6830, 5410], [7762, 3994], [8400, 2700]] as XY[]).map(fromGame)
 export const jungleCamps = (side: 'blue' | 'red'): XY[] =>
   side === 'blue' ? JUNGLE_BLUE : JUNGLE_BLUE.map(([x, y]) => [1 - x, 1 - y] as XY)
+
+export type CampKind = 'blue' | 'gromp' | 'wolves' | 'raptors' | 'red' | 'krugs' | 'scuttle'
+const CAMP_KINDS: CampKind[] = ['blue', 'gromp', 'wolves', 'raptors', 'red', 'krugs']
+// river scuttle crabs: one by the baron pit (top river), one by the dragon pit (bot river)
+const SCUTTLE: XY[] = ([[4400, 9600], [W - 4400, H - 9600]] as XY[]).map(fromGame)
+/** All 14 camps: 0-5 blue-side jungle, 6-11 red-side jungle (same order), 12-13 scuttle crabs. */
+export const CAMPS: { kind: CampKind; pos: XY; side: 'blue' | 'red' | null }[] = [
+  ...jungleCamps('blue').map((pos, i) => ({ kind: CAMP_KINDS[i], pos, side: 'blue' as const })),
+  ...jungleCamps('red').map((pos, i) => ({ kind: CAMP_KINDS[i], pos, side: 'red' as const })),
+  ...SCUTTLE.map((pos) => ({ kind: 'scuttle' as const, pos, side: null })),
+]
+// first spawn (s) and respawn (s): buffs 5:00, other camps 2:15, scuttle first at 3:30 and every 2:30
+export const CAMP_FIRST: number[] = CAMPS.map((c) => (c.kind === 'scuttle' ? 210 : 90))
+export const CAMP_RESPAWN: number[] = CAMPS.map((c) => (c.kind === 'scuttle' ? 150 : c.kind === 'blue' || c.kind === 'red' ? 300 : 135))

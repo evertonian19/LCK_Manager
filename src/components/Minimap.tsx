@@ -1,25 +1,26 @@
 import { useEffect, useRef } from 'react'
 import { CHAMP_BY_ID, DDRAGON_VERSION, TEAM_BY_ID } from '../data'
-import { BASE, LANES, OBJ_POS, jungleCamps, lanePos, towerPos, type XY } from '../engine/mapGeo'
+import { BASE, CAMPS, CAMP_RESPAWN, LANES, OBJ_POS, lanePos, towerPos, type XY } from '../engine/mapGeo'
 import type { MatchResult } from '../engine/matchSim'
+import { DRAGON_KEY, MONSTER_ART, STRUCT_ART } from './monsters'
 
-const BLUE = '#3b82f6', RED = '#ef4444'
-const CDN = 'https://raw.communitydragon.org/latest/game/assets/ux/minimap/icons'
+const BLUE = '#3b9cff', RED = '#ff4d5e', GOLD = '#c8aa6e'
 const MAP_URL = `https://ddragon.leagueoflegends.com/cdn/${DDRAGON_VERSION}/img/map/map11.png`
-const ICONS = ['dragon_infernal', 'dragon_mountain', 'dragon_ocean', 'dragon_cloud', 'dragon_hextech', 'dragon_chemtech', 'dragon_elder', 'baron', 'grub', 'riftherald',
-  'icon_ui_tower_minimap', 'icon_ui_inhibitor_minimap_v2', 'icon_ui_nexus_minimap_v2', 'blue', 'flamered']
-const DRAGONS = ['infernal', 'mountain', 'ocean', 'cloud', 'hextech', 'chemtech']
+
 const ready = (im?: HTMLImageElement): im is HTMLImageElement => !!im && im.complete && im.naturalWidth > 0
 
-// shared across minimaps so the map and icons load once
-const assets: { map?: HTMLImageElement; icons: Record<string, HTMLImageElement> } = { icons: {} }
+// shared across minimaps so everything loads once
+const assets: { map?: HTMLImageElement; art: Record<string, HTMLImageElement> } = { art: {} }
 function loadAssets() {
   if (!assets.map) { assets.map = new Image(); assets.map.crossOrigin = 'anonymous'; assets.map.src = MAP_URL }
-  for (const n of ICONS) if (!assets.icons[n]) { const im = new Image(); im.src = `${CDN}/${n}.png`; assets.icons[n] = im }
+  for (const [k, url] of [...Object.entries(MONSTER_ART), ...Object.entries(STRUCT_ART)]) {
+    if (!assets.art[k]) { const im = new Image(); im.src = url; assets.art[k] = im }
+  }
 }
+const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
 /** Canvas minimap. `timeRef` holds the current game time (seconds) and is read every animation frame. */
-export function Minimap({ result, timeRef, size = 560 }: { result: MatchResult; timeRef: { current: number }; size?: number }) {
+export function Minimap({ result, timeRef, size = 640 }: { result: MatchResult; timeRef: { current: number }; size?: number }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const imgs = useRef<Record<string, HTMLImageElement>>({})
 
@@ -43,27 +44,73 @@ export function Minimap({ result, timeRef, size = 560 }: { result: MatchResult; 
     const px = (p: XY): XY => [p[0] * S, p[1] * S]
     let raf = 0
 
+    // event times, computed once per game
+    const killTimes = (pred: (e: MatchResult['events'][number]) => boolean) => result.events.filter(pred).map((e) => e.t).sort((a, b) => a - b)
+    const dragonKills = killTimes((e) => e.type === 'dragon' && e.text.includes('드래곤 처치'))
+    const soulTimes = killTimes((e) => e.type === 'dragon' && e.text.includes('영혼'))
+    const elderKills = killTimes((e) => e.type === 'elder')
+    const baronKills = killTimes((e) => e.type === 'baron')
+    const lastBefore = (arr: number[], t: number) => arr.reduce((a, x) => (x <= t ? x : a), NaN)
+
+    // champion trails (recent interpolated positions), reset when time jumps
+    const trail: XY[][] = result.parts.map(() => [])
+    let lastT = 0, lastPush = -99
+
     const drawMap = () => {
-      if (ready(assets.map)) { ctx.drawImage(assets.map, 0, 0, S, S); return }
-      const g = ctx.createRadialGradient(S / 2, S / 2, S * 0.1, S / 2, S / 2, S * 0.75)
-      g.addColorStop(0, '#1d3a2a'); g.addColorStop(1, '#10231a')
-      ctx.fillStyle = g; ctx.fillRect(0, 0, S, S)
-      // river
-      ctx.strokeStyle = 'rgba(56,130,200,0.45)'; ctx.lineWidth = S * 0.075; ctx.lineCap = 'round'
-      ctx.beginPath(); ctx.moveTo(S * 0.08, S * 0.08); ctx.lineTo(S * 0.92, S * 0.92); ctx.stroke()
-      // lanes
-      ctx.strokeStyle = 'rgba(190,170,110,0.55)'; ctx.lineWidth = S * 0.032
-      for (const l of LANES) {
-        ctx.beginPath()
-        for (let i = 0; i <= 40; i++) { const [x, y] = px(lanePos(l, i / 40)); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y) }
-        ctx.stroke()
+      if (ready(assets.map)) { ctx.drawImage(assets.map, 0, 0, S, S) }
+      else {
+        const g = ctx.createRadialGradient(S / 2, S / 2, S * 0.1, S / 2, S / 2, S * 0.75)
+        g.addColorStop(0, '#1d3a2a'); g.addColorStop(1, '#10231a')
+        ctx.fillStyle = g; ctx.fillRect(0, 0, S, S)
+        ctx.strokeStyle = 'rgba(56,130,200,0.45)'; ctx.lineWidth = S * 0.075; ctx.lineCap = 'round'
+        ctx.beginPath(); ctx.moveTo(S * 0.08, S * 0.08); ctx.lineTo(S * 0.92, S * 0.92); ctx.stroke()
+        ctx.strokeStyle = 'rgba(190,170,110,0.55)'; ctx.lineWidth = S * 0.032
+        for (const l of LANES) {
+          ctx.beginPath()
+          for (let i = 0; i <= 40; i++) { const [x, y] = px(lanePos(l, i / 40)); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y) }
+          ctx.stroke()
+        }
       }
-      // bases
-      for (const [side, c] of [['blue', BLUE], ['red', RED]] as const) {
-        const [x, y] = px(side === 'blue' ? [0.09, 0.91] : [0.91, 0.09])
-        ctx.fillStyle = c + '44'; ctx.beginPath(); ctx.arc(x, y, S * 0.085, 0, 7); ctx.fill()
-        ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.stroke()
+      // slight vignette so icons and portraits stand out from the map art
+      const v = ctx.createRadialGradient(S / 2, S / 2, S * 0.38, S / 2, S / 2, S * 0.78)
+      v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,0.42)')
+      ctx.fillStyle = v; ctx.fillRect(0, 0, S, S)
+    }
+
+    const outlined = (text: string, x: number, y: number, color = '#fff', font = `bold ${Math.round(S * 0.017)}px sans-serif`, baseline: CanvasTextBaseline = 'top') => {
+      ctx.font = font; ctx.textAlign = 'center'; ctx.textBaseline = baseline
+      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.85)'; ctx.strokeText(text, x, y)
+      ctx.fillStyle = color; ctx.fillText(text, x, y)
+    }
+
+    /** Round portrait with an optional ring, greyed-out state and a respawn arc (progress = share of the respawn still to go). */
+    const portrait = (im: HTMLImageElement | undefined, xy: XY, size: number, o: { ring?: string; dim?: boolean; progress?: number; fallback?: string } = {}) => {
+      const [x, y] = px(xy), r = size / 2
+      ctx.save()
+      if (o.dim) { ctx.globalAlpha = 0.55; ctx.filter = 'grayscale(1) brightness(0.8)' }
+      ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.closePath()
+      ctx.fillStyle = 'rgba(8,12,20,0.85)'; ctx.fill()
+      ctx.save(); ctx.clip()
+      if (ready(im)) ctx.drawImage(im, x - r, y - r, size, size)
+      else { ctx.fillStyle = o.fallback ?? '#52525b'; ctx.fillRect(x - r, y - r, size, size) }
+      ctx.restore()
+      ctx.restore()
+      ctx.lineWidth = Math.max(2, size * 0.09)
+      ctx.strokeStyle = o.ring ?? 'rgba(200,170,110,0.9)'
+      ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.stroke()
+      if (o.progress && o.progress > 0) {
+        ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = Math.max(2, size * 0.1)
+        ctx.beginPath(); ctx.arc(x, y, r + 3, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * o.progress); ctx.stroke()
       }
+    }
+    const struct = (key: string, xy: XY, size: number, o: { ring?: string; dim?: boolean } = {}) => {
+      const [x, y] = px(xy), im = assets.art[key]
+      ctx.save()
+      if (o.dim) { ctx.globalAlpha = 0.4; ctx.filter = 'grayscale(1)' }
+      if (o.ring) { ctx.fillStyle = o.ring + '55'; ctx.strokeStyle = o.ring; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, size * 0.62, 0, 7); ctx.fill(); ctx.stroke() }
+      if (ready(im)) ctx.drawImage(im, x - size / 2, y - size / 2, size, size)
+      else { ctx.fillStyle = o.ring ?? '#d4d4d8'; ctx.fillRect(x - size / 4, y - size / 4, size / 2, size / 2) }
+      ctx.restore()
     }
 
     const draw = () => {
@@ -74,49 +121,61 @@ export function Minimap({ result, timeRef, size = 560 }: { result: MatchResult; 
       ctx.clearRect(0, 0, S, S)
       drawMap()
 
-      const icon = (name: string, xy: XY, size: number, opts: { ring?: string; dim?: boolean } = {}) => {
-        const [x, y] = px(xy), im = assets.icons[name]
-        ctx.save()
-        if (opts.dim) { ctx.globalAlpha = 0.4; ctx.filter = 'grayscale(1)' }
-        if (opts.ring) { ctx.fillStyle = opts.ring + '55'; ctx.strokeStyle = opts.ring; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, size * 0.62, 0, 7); ctx.fill(); ctx.stroke() }
-        if (ready(im)) ctx.drawImage(im, x - size / 2, y - size / 2, size, size)
-        else { ctx.fillStyle = opts.ring ?? '#d4d4d8'; ctx.fillRect(x - size / 4, y - size / 4, size / 2, size / 2) }
-        ctx.restore()
-      }
-      // jungle camps (buffs only; the rest are implied by the map art)
-      for (const side of ['blue', 'red'] as const) {
-        const camps = jungleCamps(side)
-        icon(side === 'blue' ? 'blue' : 'flamered', camps[0], S * 0.032, { dim: true })
-        icon(side === 'blue' ? 'flamered' : 'blue', camps[4], S * 0.032, { dim: true })
-      }
-      // nexus, inhibitors and towers
+      // --- jungle camps: real monster portraits, greyed with a timer ring while respawning ---
+      CAMPS.forEach((c, i) => {
+        const remaining = f0.campUp[i] - t
+        const up = remaining <= 0
+        const big = c.kind === 'blue' || c.kind === 'red'
+        const size = S * (big ? 0.05 : c.kind === 'scuttle' ? 0.044 : 0.038)
+        const ring = c.side === 'blue' ? BLUE : c.side === 'red' ? RED : '#7fd8ff'
+        portrait(assets.art[c.kind], c.pos, size, { ring: up ? ring : ring + '88', dim: !up, progress: up ? 0 : Math.min(1, remaining / CAMP_RESPAWN[i]) })
+        if (!up && (big || c.kind === 'scuttle') && remaining < 400) outlined(fmt(remaining), px(c.pos)[0], px(c.pos)[1] + size * 0.62, '#e8e2d0')
+      })
+
+      // --- nexus, inhibitors and towers ---
       for (const side of ['blue', 'red'] as const) {
         const color = side === 'blue' ? BLUE : RED
-        icon('icon_ui_nexus_minimap_v2', BASE[side], S * 0.075, { ring: color, dim: f0.towerDown[side].every((d) => d >= 4) })
+        struct('nexus', BASE[side], S * 0.075, { ring: color, dim: f0.towerDown[side].every((d) => d >= 4) })
         LANES.forEach((l, li) => {
           for (let tier = 0; tier < 3; tier++) {
             const alive = tier >= f0.towerDown[side][li]
             const at = towerPos(side, l, tier)
-            icon('icon_ui_tower_minimap', at, S * 0.034, { ring: alive ? color : undefined, dim: !alive })
-            if (tier === 2) { // inhibitor sits just behind its tower, towards the base
-              const b = BASE[side], k = 0.1
-              icon('icon_ui_inhibitor_minimap_v2', [at[0] + (b[0] - at[0]) * k, at[1] + (b[1] - at[1]) * k], S * 0.032, { ring: alive ? color : undefined, dim: !alive })
+            struct('tower', at, S * 0.034, { ring: alive ? color : undefined, dim: !alive })
+            if (tier === 2) {
+              const b = BASE[side], kk = 0.1
+              struct('inhib', [at[0] + (b[0] - at[0]) * kk, at[1] + (b[1] - at[1]) * kk], S * 0.032, { ring: alive ? color : undefined, dim: !alive })
             }
           }
         })
       }
-      // objectives: icon shows the real spawn state, greyed while respawning
-      const lastAt = (type: string, from: number) => result.events.filter((e) => e.type === type && e.t <= t).reduce((a, e) => Math.max(a, e.t), from)
-      const dragonUp = t >= lastAt('dragon', -60) + 300 && f0.dragons[0] < 4 && f0.dragons[1] < 4 && t >= 300
-      const baronUp = t >= Math.max(1200, lastAt('baron', -999) + 420)
-      const soul = f0.dragons[0] >= 4 || f0.dragons[1] >= 4
-      const seedSum = [...result.parts.map((p) => p.champId).join('')].reduce((a, c) => a + c.charCodeAt(0), 0)
-      const dragonIcon = soul ? 'dragon_elder' : `dragon_${DRAGONS[(seedSum + f0.dragons[0] + f0.dragons[1]) % DRAGONS.length]}`
-      icon(dragonIcon, OBJ_POS.dragon, S * 0.075, { dim: !dragonUp && !soul })
-      const earlyBaron = t >= 360 && t < 1185 // grubs, then herald, replace baron until it spawns
-      icon(t >= 1185 || baronUp ? 'baron' : t < 840 ? 'grub' : 'riftherald', OBJ_POS.baron, S * 0.075, { dim: !(baronUp || earlyBaron) })
 
-      // fight pulses
+      // --- epic monsters: the pit shows the real portrait of what is (or will be) there ---
+      const taken = f0.dragons[0] + f0.dragons[1]
+      const soul = f0.dragons[0] >= 4 || f0.dragons[1] >= 4
+      const soulT = lastBefore(soulTimes, t)
+      const dragonSize = S * 0.078
+      if (soul) {
+        const elderAt = Math.max(Number.isNaN(soulT) ? 0 : soulT, lastBefore(elderKills, t) || 0) + 360
+        const up = t >= elderAt
+        portrait(assets.art.elder, OBJ_POS.dragon, dragonSize, { ring: up ? '#ff9d3c' : '#ff9d3c88', dim: !up })
+        if (!up) outlined(fmt(elderAt - t), px(OBJ_POS.dragon)[0], px(OBJ_POS.dragon)[1] + dragonSize * 0.62, '#ffd9a0')
+      } else {
+        const spawn = Math.max(300, (lastBefore(dragonKills, t) || -999) + 300)
+        const up = t >= spawn
+        const key = DRAGON_KEY[result.dragonOrder[Math.min(taken, result.dragonOrder.length - 1)]] ?? 'fire'
+        portrait(assets.art[key], OBJ_POS.dragon, dragonSize, { ring: up ? GOLD : GOLD + '88', dim: !up })
+        if (!up) outlined(fmt(spawn - t), px(OBJ_POS.dragon)[0], px(OBJ_POS.dragon)[1] + dragonSize * 0.62, '#e8e2d0')
+      }
+      // baron pit: grubs -> herald -> baron
+      const grubsGone = f0.grubs[0] + f0.grubs[1] >= 3, heraldGone = f0.heralds[0] + f0.heralds[1] > 0
+      const baronSpawn = Math.max(1200, (lastBefore(baronKills, t) || -999) + 420)
+      let pit = 'grub', pitUp = t >= 360 && t < 840 && !grubsGone, pitAt = t < 360 ? 360 : 0
+      if (t >= 840) { pit = 'herald'; pitUp = t < 1185 && !heraldGone; pitAt = 0 }
+      if (t >= 1185) { pit = 'baron'; pitUp = t >= baronSpawn; pitAt = baronSpawn }
+      portrait(assets.art[pit], OBJ_POS.baron, S * 0.078, { ring: pitUp ? '#a35cff' : '#a35cff88', dim: !pitUp })
+      if (!pitUp && pitAt > t) outlined(fmt(pitAt - t), px(OBJ_POS.baron)[0], px(OBJ_POS.baron)[1] + S * 0.048, '#e0d0ff')
+
+      // --- fight pulses ---
       for (const e of result.events) {
         const age = t - e.t
         if (age < 0 || age > 3.5 || (e.type !== 'kill' && !e.big)) continue
@@ -126,22 +185,63 @@ export function Minimap({ result, timeRef, size = 560 }: { result: MatchResult; 
         ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.stroke()
       }
 
-      // champions
-      result.parts.forEach((p, i) => {
-        if (!f0.alive[i] && !f1.alive[i]) return
+      // --- champion positions (interpolated), trails ---
+      if (t < lastT - 0.5 || t - lastT > 15) trail.forEach((tr) => (tr.length = 0))
+      lastT = t
+      const cur: XY[] = result.parts.map((_, i) => {
         const a = f0.pos[i], b = f1.pos[i]
-        const [x, y] = px([a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k])
-        const im = imgs.current[p.champId], color = p.side === 'blue' ? BLUE : RED
-        const r = 15
+        return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k] as XY
+      })
+      if (t - lastPush >= 1.2 || t < lastPush) { lastPush = t; cur.forEach((p, i) => { if (f0.alive[i]) { trail[i].push(p); if (trail[i].length > 9) trail[i].shift() } else trail[i].length = 0 }) }
+      result.parts.forEach((p, i) => {
+        const tr = trail[i]
+        if (tr.length < 2 || !f0.alive[i]) return
+        const color = p.side === 'blue' ? BLUE : RED
+        for (let s = 1; s < tr.length; s++) {
+          const [x0, y0] = px(tr[s - 1]), [x1, y1] = px(tr[s])
+          ctx.strokeStyle = color; ctx.globalAlpha = (s / tr.length) * 0.45; ctx.lineWidth = 3; ctx.lineCap = 'round'
+          ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke()
+        }
+        ctx.globalAlpha = 1
+      })
+
+      // --- dead champions wait at their fountain with a respawn countdown ---
+      const R = S * 0.027
+      result.parts.forEach((p, i) => {
+        const dead = t < f0.respawnAt[i]
+        if (!dead) return
+        const base = BASE[p.side], n = p.idx % 5
+        const at: XY = [base[0] + (n - 2) * 0.036 + (p.side === 'blue' ? 0.03 : -0.03), base[1] + (p.side === 'blue' ? -0.075 : 0.075)]
+        portrait(imgs.current[p.champId], at, R * 1.6, { ring: p.side === 'blue' ? BLUE : RED, dim: true })
+        const [x, y] = px(at), h = R * 0.45
+        ctx.strokeStyle = '#ff4d5e'; ctx.lineWidth = 2.5
+        ctx.beginPath(); ctx.moveTo(x - h, y - h); ctx.lineTo(x + h, y + h); ctx.moveTo(x + h, y - h); ctx.lineTo(x - h, y + h); ctx.stroke()
+        outlined(String(Math.max(0, Math.ceil(f0.respawnAt[i] - t))), x, y + R * 0.95, '#ffd0d0', `bold ${Math.round(S * 0.016)}px sans-serif`)
+      })
+
+      // --- living champions ---
+      result.parts.forEach((p, i) => {
+        if (t < f0.respawnAt[i]) return
+        const [x, y] = px(cur[i])
+        const color = p.side === 'blue' ? BLUE : RED
         ctx.save()
-        ctx.globalAlpha = f0.alive[i] ? 1 : 0.35
-        ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.closePath(); ctx.clip()
-        if (im?.complete && im.naturalWidth) ctx.drawImage(im, x - r, y - r, r * 2, r * 2)
+        ctx.shadowColor = color; ctx.shadowBlur = 10
+        ctx.beginPath(); ctx.arc(x, y, R + 1, 0, 7); ctx.fillStyle = color; ctx.fill()
+        ctx.restore()
+        ctx.save()
+        ctx.beginPath(); ctx.arc(x, y, R - 1.5, 0, 7); ctx.closePath(); ctx.clip()
+        const im = imgs.current[p.champId]
+        if (ready(im)) ctx.drawImage(im, x - R, y - R, R * 2, R * 2)
         else { ctx.fillStyle = color; ctx.fill() }
         ctx.restore()
-        ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.stroke()
-        ctx.fillStyle = '#fff'; ctx.font = '10px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'
-        ctx.fillText(p.ign, x, y + r + 2)
+        ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.stroke()
+        // level badge
+        const lv = f0.level[i]
+        ctx.fillStyle = '#0a0f18'; ctx.beginPath(); ctx.arc(x + R * 0.78, y + R * 0.78, R * 0.42, 0, 7); ctx.fill()
+        ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.stroke()
+        ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.round(R * 0.62)}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+        ctx.fillText(String(lv), x + R * 0.78, y + R * 0.8)
+        outlined(p.ign, x, y + R + 3, '#fff', `bold ${Math.round(S * 0.016)}px sans-serif`)
       })
       raf = requestAnimationFrame(draw)
     }
@@ -149,7 +249,7 @@ export function Minimap({ result, timeRef, size = 560 }: { result: MatchResult; 
     return () => cancelAnimationFrame(raf)
   }, [result, size, timeRef])
 
-  return <canvas ref={ref} style={{ width: size, height: size, maxWidth: '100%', aspectRatio: '1' }} className="rounded-lg border border-zinc-700" />
+  return <canvas ref={ref} style={{ width: size, height: size, maxWidth: '100%', aspectRatio: '1' }} className="mm-canvas" />
 }
 
 export const teamLabel = (id: string) => TEAM_BY_ID[id]?.short ?? id

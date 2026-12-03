@@ -6,8 +6,10 @@ import { CHAMPIONS, CHAMP_BY_ID, TEAM_BY_ID, proName } from '../data'
 import { ChampIcon, TeamBadge, TierBadge } from '../components/Portraits'
 import { COMP_LABEL, analyzeComp } from '../engine/compAnalysis'
 import { DRAFT_ORDER, applyAction, currentStep, isDone, skipAction, slotPlayers, swapAction, unavailable, type DraftState } from '../engine/draft'
+import { readinessMap } from '../engine/condition'
 import { simulateMatch } from '../engine/matchSim'
 import { TIER_SCORE, tierOf } from '../engine/meta'
+import { CondMeter } from '../components/Condition'
 import { Rng } from '../engine/rng'
 import { aiDraftStep, rosterOf, setupFromDraft } from '../engine/series'
 import { currentPatch, useGame } from '../store/gameStore'
@@ -109,8 +111,9 @@ function PickColumn({ side, teamId, d, fx, active, preview, roster, canSwap, swa
             <div className="portrait">{champ ? <img src={champ.icon} alt="" /> : <span>{player?.role ?? ''}</span>}</div>
             <div className="meta">
               {player ? <span className="pname" title={proName(player)}><em>{TEAM_BY_ID[player.team].short}</em> {player.ign}</span> : <span className="text-xs text-[#a09b8c]">픽 {i + 1}</span>}
+              {player && <span className="role-tag"><b>{ROLE_KO[player.role]}</b><CondMeter playerId={player.id} compact /></span>}
               {id ? (
-                <span className="text-[12px] text-[#c8aa6e]">{CHAMP_BY_ID[id].name}{auto ? ' · 자동 배정' : ''}{offRole ? ' · 포지션 이탈' : ''}</span>
+                <span className="text-[12px] text-[#c8aa6e]">{CHAMP_BY_ID[id].name}{player ? ` · 숙련 ${player.pool[id] ?? '풀 밖'}` : ''}{auto ? ' · 자동 배정' : ''}{offRole ? ' · 포지션 이탈' : ''}</span>
               ) : (
                 <span className="text-[11px] text-[#a09b8c]">{isNext ? (showPreview ? `${champ!.name} 선택 중...` : '선택 중...') : '대기'}</span>
               )}
@@ -126,7 +129,7 @@ function PickColumn({ side, teamId, d, fx, active, preview, roster, canSwap, swa
 }
 
 export function DraftScreen() {
-  const { live, season, userTeam, setDraft, finishDraft } = useGame()
+  const { live, season, userTeam, condition, setDraft, finishDraft } = useGame()
   const [sel, setSel] = useState<string | null>(null)
   const [tab, setTab] = useState<Pos | 'ALL'>('ALL')
   const [q, setQ] = useState('')
@@ -233,7 +236,9 @@ export function DraftScreen() {
     setDraft(applyAction(d, sel))
   }
   const ready = done && d.picks.blue.length === 5 && d.picks.red.length === 5
-  const start = () => finishDraft(simulateMatch(setupFromDraft(live!.blue, live!.red, d, patch, live!.gameSeed)))
+  const start = () => finishDraft(simulateMatch(setupFromDraft(live!.blue, live!.red, d, patch, live!.gameSeed, {
+    condition: readinessMap(condition, [live!.blue, live!.red]), focus: live!.focus,
+  })))
   const best = sel ? mine.map((p) => ({ p, m: p.pool[sel] ?? 0 })).sort((a, b) => b.m - a.m)[0] : null
   const comp = (side: Side) => analyzeComp(d.picks[side])
   const banPhase = step?.kind === 'ban'
@@ -254,6 +259,9 @@ export function DraftScreen() {
   }
 
   const phase = done ? '밴픽 완료' : d.step < 6 ? '밴 단계 1' : d.step < 12 ? '픽 단계 1' : d.step < 16 ? '밴 단계 2' : '픽 단계 2'
+  // "블루 팀 픽 3": which side acts and which of its bans/picks this is
+  const stepNo = step ? DRAFT_ORDER.slice(0, d.step).filter((s) => s.side === step.side && s.kind === step.kind).length + 1 : 0
+  const stepLabel = done || !step ? '밴픽 완료' : `${step.side === 'blue' ? '블루' : '레드'} 팀 ${banPhase ? '밴' : '픽'} ${stepNo}`
   const caption = swapFrom !== null ? '교체할 챔피언을 선택하세요 (Esc: 취소)' : done ? '경기 준비 완료'
     : myTurn ? (banPhase ? '밴할 챔피언을 선택하세요' : '챔피언을 선택하세요')
     : `${TEAM_BY_ID[step!.side === 'blue' ? live!.blue : live!.red].short}가 ${banPhase ? '밴' : '픽'}하는 중...`
@@ -278,7 +286,8 @@ export function DraftScreen() {
             <BanRow side="blue" d={d} fx={fx} active={!!step && step.side === 'blue' && banPhase} />
           </div>
           <div className="flex flex-col items-center">
-            <span className="lol-title text-xs">{phase} · {live!.games.length + 1}세트{live!.locked.length > 0 ? ` · 🔒 피어리스 ${live!.locked.length}` : ''}</span>
+            <span className={`lol-title step-label ${step?.side ?? ''}`}>{stepLabel}</span>
+            <span className="text-[11px] text-[#a09b8c]">{phase} · {live!.games.length + 1}세트{live!.locked.length > 0 ? ` · 🔒 피어리스 ${live!.locked.length}` : ''}</span>
             <div className={`timer ${left <= 5 && !done ? 'low' : ''}`}>
               <svg viewBox="0 0 80 80"><circle cx="40" cy="40" r={R} fill="none" stroke="#1e2328" strokeWidth="5" />
                 <circle cx="40" cy="40" r={R} fill="none" stroke={left <= 5 ? '#ff5c5c' : '#c8aa6e'} strokeWidth="5" strokeDasharray={C} strokeDashoffset={C * (1 - (done ? 0 : frac))} strokeLinecap="round" /></svg>
@@ -324,10 +333,12 @@ export function DraftScreen() {
                 <div className="grid max-h-[52vh] grid-cols-[repeat(auto-fill,minmax(66px,1fr))] gap-1.5 overflow-y-auto p-1">
                   {list.map((c) => {
                     const off = taken.has(c.id)
+                    const mm = banPhase ? 0 : mine.reduce((m, p) => Math.max(m, p.pool[c.id] ?? 0), 0) // best mastery on my roster
                     return (
-                      <button key={c.id} disabled={off || !myTurn} title={c.name} onClick={() => { audio.sfx('select'); setSel(c.id) }} className={`champ-tile ${sel === c.id ? 'sel' : ''}`}>
+                      <button key={c.id} disabled={off || !myTurn} title={mm ? `${c.name} · 내 선수 최고 숙련도 ${mm}` : c.name} onClick={() => { audio.sfx('select'); setSel(c.id) }} className={`champ-tile ${sel === c.id ? 'sel' : ''}`}>
                         <ChampIcon id={c.id} size={58} />
                         <span className="absolute right-1 top-1"><TierBadge tier={tierOf(patch, c.id)} /></span>
+                        {mm > 0 && <span className={`mastery ${mm >= 85 ? 'hi' : mm >= 70 ? 'mid' : 'lo'}`} />}
                         {d.locked.includes(c.id) && <span className="lock">🔒</span>}
                         <span className="block w-full truncate text-center text-[10px] text-[#a09b8c]">{c.name}</span>
                       </button>
@@ -336,12 +347,17 @@ export function DraftScreen() {
                 </div>
                 <div className="mt-3 flex items-center justify-between gap-3 border-t border-[#3c3c41] pt-3">
                   <div className="flex min-w-0 items-center gap-3">
-                    {sel ? (<>
-                      <ChampIcon id={sel} size={46} />
-                      <div className="text-sm"><b>{CHAMP_BY_ID[sel].name}</b> <TierBadge tier={tierOf(patch, sel)} /> <span className="text-xs text-[#a09b8c]">{CHAMP_BY_ID[sel].positions.map((p) => ROLE_KO[p]).join('/')}</span>
-                        {best && !banPhase && <p className="text-xs text-[#a09b8c]">숙련도 최고: {best.p.ign} ({best.m || '풀 밖'})</p>}
-                        {hints.length > 0 && <p className="text-xs text-[#0ac8b9]">{hints.join(' · ')}</p>}</div>
-                    </>) : <span className="text-sm text-[#a09b8c]">{myTurn ? '챔피언을 선택하세요' : '상대가 선택하는 중...'}</span>}
+                    {sel ? (
+                      <div className="sel-banner" style={{ backgroundImage: `url(${centeredArt(sel)}), url(${CHAMP_BY_ID[sel].splash})` }}>
+                        <div className="sel-info">
+                          <b className="sel-name">{CHAMP_BY_ID[sel].name}</b>
+                          <span className="sel-title">{CHAMP_BY_ID[sel].title}</span>
+                          <span className="text-xs text-[#d7cfbd]"><TierBadge tier={tierOf(patch, sel)} /> {CHAMP_BY_ID[sel].positions.map((p) => ROLE_KO[p]).join('/')} · {CHAMP_BY_ID[sel].dmg === 'AP' ? '마법 피해' : CHAMP_BY_ID[sel].dmg === 'AD' ? '물리 피해' : '혼합 피해'}</span>
+                          {best && !banPhase && <span className="text-xs text-[#d7cfbd]">숙련도 최고: {best.p.ign} ({best.m || '풀 밖'})</span>}
+                          {hints.length > 0 && <span className="text-xs text-[#0ac8b9]">{hints.join(' · ')}</span>}
+                        </div>
+                      </div>
+                    ) : <span className="text-sm text-[#a09b8c]">{myTurn ? '챔피언을 선택하세요' : '상대가 선택하는 중...'}</span>}
                   </div>
                   <button className={`lol-btn ${banPhase ? 'ban' : ''} ${myTurn && sel ? 'ready' : ''} ${myTurn ? '' : 'waiting'}`} disabled={!sel || !myTurn} onClick={confirm}>
                     {!myTurn && <span className="dots" aria-hidden />}{confirmLabel}{myTurn && sel && !banPhase ? ' 🔒' : ''}

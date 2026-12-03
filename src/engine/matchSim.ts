@@ -3,7 +3,8 @@ import type { Patch, Pos, Side } from '../types'
 import { ROLES } from '../types'
 import { laneEdge, synergy } from '../ai/draftBrain'
 import { analyzeComp, typeMatchup, type CompProfile } from './compAnalysis'
-import { BASE, LANES, OBJ_POS, jungleCamps, lanePos, towerPos, type Lane, type XY } from './mapGeo'
+import { BASE, CAMPS, CAMP_FIRST, CAMP_RESPAWN, LANES, OBJ_POS, lanePos, towerPos, type Lane, type XY } from './mapGeo'
+import { buildFor, isCore, itemName, purchases } from './items'
 import { metaFit, tierPower } from './meta'
 import { Rng } from './rng'
 
@@ -14,9 +15,13 @@ export interface MatchSetup {
   red: { teamId: string; slots: SlotSetup[] }
   patch: Patch
   seed: number
+  /** Match readiness 0-100 per player id (condition + morale, see condition.ts). Missing = 60 (neutral). */
+  condition?: Record<string, number>
+  /** Locker-room instruction for the next game: lane = play for the lane matchup, objective = rotate for objectives. */
+  focus?: Record<string, 'lane' | 'objective'>
 }
 
-export type EventType = 'kill' | 'fight' | 'dragon' | 'grubs' | 'herald' | 'baron' | 'elder' | 'tower' | 'inhib' | 'nexus' | 'steal'
+export type EventType = 'kill' | 'fight' | 'dragon' | 'grubs' | 'herald' | 'baron' | 'elder' | 'tower' | 'inhib' | 'nexus' | 'steal' | 'item'
 export interface GameEvent {
   t: number; type: EventType; side: Side; x: number; y: number; text: string
   killer?: number; victim?: number; assists?: number[]; lane?: Lane; big?: boolean
@@ -29,9 +34,13 @@ export interface Frame {
   towers: [number, number]        // towers destroyed BY each side [blue, red]
   dragons: [number, number]; barons: [number, number]; grubs: [number, number]; heralds: [number, number]
   towerDown: { blue: number[]; red: number[] }  // per lane TOP/MID/BOT: towers lost by that side
+  items: number[][]               // per player: item ids held (finished items + a component while saving up)
+  campUp: number[]                // per CAMPS entry: game time (s) the camp is available again (<= t means up)
+  respawnAt: number[]             // per player: game time (s) he is alive again (<= t means alive)
 }
 export interface PartResult {
   idx: number; side: Side; role: Pos; playerId: string; ign: string; champId: string
+  items?: number[]
   kills: number; deaths: number; assists: number; cs: number; gold: number; level: number
   dmgDealt: number; dmgTaken: number; vision: number; killParticipation: number; dmgShare: number; goldShare: number
   score: number
@@ -40,7 +49,8 @@ export interface MatchResult {
   winner: Side; duration: number; seed: number; patchId: string
   blueTeamId: string; redTeamId: string
   frames: Frame[]; events: GameEvent[]; parts: PartResult[]; mvp: number
-  dragonTypes: string[]
+  dragonTypes: string[]           // drakes slain, in order
+  dragonOrder: string[]           // full spawn order of drake types (the minimap shows the upcoming one)
   comp: { blue: CompProfile; red: CompProfile }
 }
 
@@ -49,26 +59,32 @@ interface P {
   idx: number; side: Side; role: Pos; playerId: string; ign: string; champId: string; champName: string
   fightSkill: number; laneSkill: number; macroSkill: number; champFit: number; form: number
   laneEdge: number // draft lane-matchup edge vs the opposing laner (win-rate fraction)
-  consistency: number; aggression: number
+  consistency: number; aggression: number; mental: number; macro: number
   early: number; mid: number; late: number
   dmgW: number; splitPush: number
   gold: number; xp: number; kills: number; deaths: number; assists: number; cs: number
   dmgDealt: number; dmgTaken: number; vision: number
   respawnAt: number; streak: number; pos: XY; home: Lane | 'JGL'
+  csm: number                  // this player's creep score per minute over a whole game (role norm blended with his real record)
+  build: number[]; items: number[]; bought: number; core: number; nextBack: number
 }
 
 const DRAGON_TYPES = ['화염', '대지', '바다', '바람', '마법공학', '화학공학']
 const ROLE_DMG: Record<Pos, number> = { TOP: 0.85, JGL: 0.7, MID: 1.1, ADC: 1.3, SUP: 0.3 }
-const ROLE_INCOME: Record<Pos, number> = { TOP: 1.0, JGL: 0.9, MID: 1.02, ADC: 1.08, SUP: 0.62 }
+// LCK-level creep score per minute by role (jungle CS includes camps) and the extra gold that is not minions/kills (plates, camps, support item)
+const ROLE_CSM: Record<Pos, number> = { TOP: 8.3, JGL: 5.9, MID: 8.8, ADC: 9.5, SUP: 1.2 }
+const ROLE_AMBIENT: Record<Pos, number> = { TOP: 0, JGL: 4, MID: 6.5, ADC: 8.5, SUP: 1.5 } // gold per 10 s tick
 const ROLE_VISION: Record<Pos, number> = { TOP: 0.18, JGL: 0.38, MID: 0.2, ADC: 0.15, SUP: 0.62 }
+// cumulative xp to reach level 2..18
+const LEVEL_XP = [280, 660, 1140, 1720, 2400, 3180, 4060, 5040, 6120, 7300, 8580, 9960, 11440, 13020, 14700, 16480, 18360]
 const HOME: Record<Pos, P['home']> = { TOP: 'TOP', JGL: 'JGL', MID: 'MID', ADC: 'BOT', SUP: 'BOT' }
 const other = (s: Side): Side => (s === 'blue' ? 'red' : 'blue')
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n))
 const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`
 export { fmt as formatTime }
 
-const level = (p: P) => Math.min(18, 1 + Math.floor(Math.sqrt(p.xp / 52)))
-const respawnSec = (p: P, t: number) => clamp(6 + level(p) * 1.7 + (t / 60) * 0.55, 8, 58)
+const level = (p: P) => 1 + LEVEL_XP.filter((x) => p.xp >= x).length
+const respawnSec = (p: P, t: number) => clamp(5 + level(p) * 1.5 + (t / 60) * 0.6, 8, 60)
 
 export function simulateMatch(setup: MatchSetup): MatchResult {
   const rng = new Rng(setup.seed)
@@ -83,19 +99,29 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       const a = pl.attrs
       const mastery = pl.pool[slot.champId] ?? Math.max(25, pl.overall - 48)
       const posFit = ch.positions[0] === ROLES[i] ? 1 : ch.positions.includes(ROLES[i]) ? 0.96 : 0.9
-      const champFit = (0.84 + 0.16 * (mastery / 100)) * posFit * tierPower(patch, ch.id) * (1 + metaFit(patch, ch) * 0.05)
+      // real record on this champion: a proven pick gets up to +-4% (full weight from 10 games)
+      const ps = pl.poolStats?.[slot.champId]
+      const record = ps && ps.games >= 3 ? ((ps.wins / ps.games - 0.5) * 0.08 + clamp((ps.kda - 3) * 0.004, -0.015, 0.02)) * Math.min(1, ps.games / 10) : 0
+      const champFit = (0.84 + 0.16 * (mastery / 100)) * posFit * tierPower(patch, ch.id) * (1 + metaFit(patch, ch) * 0.05) * (1 + record)
       const sk = (v: number) => Math.exp((v - 78) / 95)
-      const sigma = 0.02 + ((100 - a.consistency) / 100) * 0.22
-      const form = clamp(1 + rng.gauss() * sigma + (pl.form - 50) / 1000, 0.8, 1.2)
+      // condition (0-100, 60 neutral): tired / low-morale players are weaker and less consistent
+      const cond = setup.condition?.[pl.id] ?? 60
+      const sigma = (0.02 + ((100 - a.consistency) / 100) * 0.22) * (1 + clamp((60 - cond) / 120, -0.2, 0.5))
+      const form = clamp(1 + rng.gauss() * sigma + (pl.form - 50) / 1000 + (cond - 60) / 600, 0.78, 1.22)
+      const baseCsm = ROLE_CSM[ROLES[i]], st = pl.stats
+      const csm = st && st.games >= 8 && st.csm > 0 ? clamp(0.7 * st.csm + 0.3 * baseCsm, baseCsm * 0.75, baseCsm * 1.25) : baseCsm
+      const build = buildFor(ch, ROLES[i])
+      const focus = setup.focus?.[pl.id]
       const phase = (k: 'early' | 'mid' | 'late') =>
         0.9 + 0.2 * ((k === 'early' ? ch.traits.early : k === 'late' ? ch.traits.scaling : (ch.traits.engage + ch.traits.objective + ch.traits.pick) / 3) / 10)
       const idx = (side === 'blue' ? 0 : 5) + i
       parts.push({
         idx, side, role: ROLES[i], playerId: pl.id, ign: pl.ign, champId: ch.id, champName: ch.name,
-        fightSkill: sk(a.teamfight * 0.45 + a.mechanics * 0.3 + a.mental * 0.25),
-        laneSkill: sk(a.laning * 0.5 + a.mechanics * 0.3 + a.mental * 0.2),
-        macroSkill: sk(a.macro * 0.7 + a.mental * 0.3),
-        champFit, form, consistency: a.consistency, aggression: a.aggression,
+        fightSkill: sk(a.teamfight * 0.45 + a.mechanics * 0.3 + a.mental * 0.25) * (focus === 'objective' ? 0.98 : 1),
+        laneSkill: sk(a.laning * 0.5 + a.mechanics * 0.3 + a.mental * 0.2) * (focus === 'lane' ? 1.05 : focus === 'objective' ? 0.98 : 1),
+        macroSkill: sk(a.macro * 0.7 + a.mental * 0.3) * (focus === 'objective' ? 1.06 : 1),
+        champFit, form, consistency: a.consistency, aggression: a.aggression, mental: a.mental, macro: a.macro,
+        csm, build, items: [], bought: 0, core: 0, nextBack: 270 + rng.range(0, 60),
         laneEdge: laneEdge(ch.id, setup[side === 'blue' ? 'red' : 'blue'].slots[i].champId, ROLES[i]),
         early: phase('early'), mid: phase('mid'), late: phase('late'),
         dmgW: ROLE_DMG[ROLES[i]] * (0.85 + ch.traits.burst * 0.03 + ch.traits.scaling * 0.01), splitPush: ch.traits.splitPush,
@@ -126,6 +152,11 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
   let baronBuff: { side: Side; until: number } | null = null
   const events: GameEvent[] = []
   const frames: Frame[] = []
+  // jungle camps: time each camp is available again; junglers clear them in route order
+  const campUp = CAMP_FIRST.slice()
+  const nextClear: Record<Side, number> = { blue: 95, red: 95 }
+  const routePtr: Record<Side, number> = { blue: 0, red: 0 }
+  const lastCamp: Record<Side, { c: number; t: number } | null> = { blue: null, red: null }
   let winner: Side | null = null
   let t = 0
   const dt = 10
@@ -155,8 +186,15 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
   const strength = (p: P, now: number, kind: 'fight' | 'lane') => {
     const gf = clamp(1 + 0.4 * (p.gold / avgGold() - 1), 0.78, 1.35)
     // a good lane matchup matters while the lanes are being played (full until 14 min, gone by 20 min)
-    const lane = kind === 'lane' ? 1 + p.laneEdge * 0.35 * clamp(1 - (now - 840) / 360, 0, 1) : 1
-    return (kind === 'fight' ? p.fightSkill : p.laneSkill) * p.champFit * p.form * phaseOf(p, now) * gf * lane
+    const fade = clamp(1 - (now - 840) / 360, 0, 1)
+    let lane = kind === 'lane' ? 1 + p.laneEdge * 0.6 * fade : 1
+    // the jungler never lanes, so his matchup edge shows in early skirmishes and ganks instead
+    if (kind === 'fight' && p.role === 'JGL') lane = 1 + p.laneEdge * 0.3 * clamp(1 - (now - 600) / 600, 0, 1)
+    // item timing: finished core items vs the game average; early champions spike on the first items, scalers on the third
+    const avgCore = parts.reduce((a, q) => a + q.core, 0) / parts.length
+    const trait = p.core <= 1 ? p.early : p.core >= 3 ? p.late : p.mid
+    const itemF = clamp(1 + 0.018 * (p.core - avgCore) * (1 + (trait - 1) * 3), 0.94, 1.07)
+    return (kind === 'fight' ? p.fightSkill : p.laneSkill) * p.champFit * p.form * phaseOf(p, now) * gf * lane * itemF
   }
   // champions that win together (pro duo stats): at most +-2% fight strength
   const synBonus = Object.fromEntries((['blue', 'red'] as Side[]).map((sd) => {
@@ -175,7 +213,12 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
 
   // ---- fight resolution ----
   interface FightOut { winner: Side; kills: number; deathsL: P[]; deathsW: P[] }
-  function resolveFight(bluePs: P[], redPs: P[], kind: 'skirmish' | 'teamfight' | 'gank' | 'objective' | 'siege', site: XY, now: number, lane?: Lane): FightOut | null {
+  const killText = (k: P, v: P, solo: boolean, tag?: 'dive') => {
+    if (solo) return rng.pick([`${nm(k)}, ${nm(v)} 솔로킬!`, `${nm(k)}이(가) ${nm(v)}을(를) 1대1로 처치`, `${nm(k)}의 완벽한 라인전 - ${nm(v)} 솔로킬`])
+    if (tag === 'dive') return rng.pick([`${nm(k)}, 타워 다이브로 ${nm(v)} 처치`, `${nm(v)}이(가) 타워 밑에서 ${nm(k)}에게 잡힘`])
+    return rng.pick([`${nm(k)}이(가) ${nm(v)}을(를) 처치`, `${nm(k)}, ${nm(v)} 처치`, `${nm(v)}이(가) ${nm(k)}에게 쓰러짐`])
+  }
+  function resolveFight(bluePs: P[], redPs: P[], kind: 'skirmish' | 'teamfight' | 'gank' | 'objective' | 'siege', site: XY, now: number, lane?: Lane, tag?: 'dive'): FightOut | null {
     if (!bluePs.length || !redPs.length) return null
     const eng = (s: Side, o: Side) => {
       const a = comp[s].traits, b = comp[o].traits
@@ -200,7 +243,8 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
     const pickVictims = (group: P[], n: number) => {
       const pool = [...group], out: P[] = []
       while (out.length < n && pool.length) {
-        const wts = pool.map((p) => (p.role === 'ADC' ? 1.3 : p.role === 'MID' ? 1.25 : p.role === 'SUP' ? 1 : p.role === 'JGL' ? 0.9 : 0.8) * rng.range(0.6, 1.4))
+        // aggressive players over-extend: a bit more likely to be the one who dies
+        const wts = pool.map((p) => (p.role === 'ADC' ? 1.3 : p.role === 'MID' ? 1.25 : p.role === 'SUP' ? 1 : p.role === 'JGL' ? 0.9 : 0.8) * (0.85 + p.aggression / 330) * rng.range(0.6, 1.4))
         const i = wts.indexOf(Math.max(...wts))
         out.push(pool.splice(i, 1)[0])
       }
@@ -243,7 +287,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
         v.respawnAt = now + off + respawnSec(v, now)
         push({
           t: now + off, type: 'kill', side: killerSide, x: site[0], y: site[1], lane, killer: killer.idx, victim: v.idx, assists: assistants.map((a) => a.idx),
-          text: `${nm(killer)}이(가) ${nm(v)}을(를) 처치`,
+          text: killText(killer, v, solo && kind === 'skirmish', tag),
         })
         off += rng.range(0.6, 2.8)
       }
@@ -253,9 +297,10 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
 
     if (deathsL.length + deathsW.length >= 3) {
       const ace = deathsL.length === L.length
+      const comeback = teamGold(w) < teamGold(other(w)) * 0.9 && deathsL.length >= 3
       push({
         t: now + off, type: 'fight', side: w, x: site[0], y: site[1], big: true,
-        text: `${teamName(w)} 한타 승리 (${deathsL.length}:${deathsW.length})${ace ? ' - 에이스!' : ''}`,
+        text: `${teamName(w)} ${comeback ? '한타 역전!' : '한타 승리'} (${deathsL.length}:${deathsW.length})${ace ? ' - 에이스!' : ''}`,
       })
     }
     return { winner: w, kills: deathsL.length, deathsL, deathsW }
@@ -374,7 +419,8 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
   function contestObjective(now: number) {
     const kind = objectiveAvailable(now)
     if (!kind) return false
-    if ((kind === 'baron' || kind === 'elder') && !rng.chance(0.4)) return false
+    // teams with better macro calls make the big objective attempts more often
+    if ((kind === 'baron' || kind === 'elder') && !rng.chance(clamp(0.38 + 0.15 * (parts.reduce((a, p) => a + p.macroSkill, 0) / parts.length - 1), 0.25, 0.55))) return false
     const pos = kind === 'dragon' || kind === 'elder' ? OBJ_POS.dragon : OBJ_POS.baron
     const aliveB = alive('blue', now), aliveR = alive('red', now)
     if (aliveB.length === 0 && aliveR.length === 0) return false
@@ -394,6 +440,9 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       kind === 'grubs' || kind === 'herald' ? 'skirmish' : 'objective', sitePos(...pos), now)
     if (!f) return false
     const w = f.winner
+    if (kind === 'elder' && w !== attacker && teamGold(attacker) > teamGold(w) * 1.08) {
+      push({ t: now + 7, type: 'fight', side: w, x: pos[0], y: pos[1], big: true, text: `${teamName(attacker)}, 장로 드래곤 스로우! ${teamName(w)}에게 역전 기회` })
+    }
     const alW = alive(w, now + 8)
     if (alW.length >= 1) {
       const stolen = w !== attacker && (kind === 'baron' || kind === 'elder' || kind === 'dragon') && rng.chance(0.07)
@@ -416,20 +465,70 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
     return { blue: b, red: r, adv }
   }
 
+  // ---- economy: creep score, items, jungle ----
+  // CS per minute by phase (no minions before 1:05, slower farm once teams group and waves are lost); averages ~1.0 over a normal game
+  const csPhase = (m: number) => (m < 1.4 ? 0 : m < 3 ? 0.6 : m < 14 ? 1.16 : m < 25 ? 1.08 : 1.03)
+
+  /** Back to base: spend gold on the build; a component icon shows while saving for the next item. */
+  function shop(p: P, now: number) {
+    const m = now / 60
+    const { owned, partial } = purchases(p.build, Math.max(0, p.gold - 500 - 14 * m)) // 500 start gold + wards/consumables
+    // gold is net worth and can dip (lane drift), but an item that was bought is never lost
+    p.bought = Math.max(p.bought, owned.length)
+    const have = p.build.slice(0, p.bought)
+    p.items = partial && p.bought === owned.length ? [...have, partial] : have
+    const core = have.filter(isCore)
+    if (core.length > p.core) {
+      for (const id of core.slice(p.core, 3)) {
+        push({ t: now, type: 'item', side: p.side, x: BASE[p.side][0], y: BASE[p.side][1], killer: p.idx, text: `${p.ign}, ${itemName(id)} 완성` })
+      }
+      p.core = core.length
+    }
+    p.nextBack = Math.max(p.nextBack, now + 90)
+  }
+
+  /** Junglers clear their camps in route order (and an occasional scuttle); each cleared camp respawns on its timer. */
+  function clearCamps(now: number) {
+    for (const side of ['blue', 'red'] as Side[]) {
+      const jg = parts.find((p) => p.side === side && p.role === 'JGL')
+      if (!jg || jg.respawnAt > now || now < nextClear[side]) continue
+      const m = now / 60
+      if (!rng.chance(m < 16 ? 1 : 0.35)) { nextClear[side] = now + 20; continue }
+      const base = side === 'blue' ? 0 : 6
+      let pick = -1
+      if (m >= 3.5 && rng.chance(0.3)) {
+        const crabs = [12, 13].filter((c) => campUp[c] <= now)
+        if (crabs.length) pick = rng.pick(crabs)
+      }
+      if (pick < 0) {
+        for (let k = 0; k < 6; k++) {
+          const c = base + ((routePtr[side] + k) % 6)
+          if (campUp[c] <= now + 5) { pick = c; routePtr[side] = (routePtr[side] + k + 1) % 6; break }
+        }
+      }
+      if (pick < 0) { nextClear[side] = now + 10; continue }
+      campUp[pick] = now + CAMP_RESPAWN[pick]
+      lastCamp[side] = { c: pick, t: now }
+      const buff = CAMPS[pick].kind === 'blue' || CAMPS[pick].kind === 'red'
+      nextClear[side] = now + (buff ? 26 : 19) + rng.range(0, 8)
+    }
+  }
+
   function tick(now: number) {
     const m = now / 60
 
-    // income
+    // income: passive gold + minions/camps (player's own CS rate) + support item; kills/objectives add gold where they happen
     for (const p of parts) {
       const isAlive = p.respawnAt <= now
-      if (!isAlive) { p.xp += 8; continue }
-      const income = 21 * ROLE_INCOME[p.role] * (1 + 0.04 * (p.laneSkill - 1.2))
-      const csGain = (m < 14 ? 1.3 : 1.15) * (p.role === 'SUP' ? 0.12 : p.role === 'JGL' ? 0.8 : 1) * (0.9 + 0.1 * p.laneSkill)
+      if (!isAlive) { p.xp += 8; shop(p, now); continue }
+      const csGain = (p.csm / 6) * csPhase(m) * (0.93 + 0.07 * p.laneSkill) * Math.exp(rng.gauss() * 0.1)
       p.cs += csGain
-      p.gold += income + csGain * 21
-      p.xp += 46 * (p.role === 'SUP' ? 0.8 : 1)
+      p.gold += (m >= 1.83 ? 20.4 : 0) + csGain * 21 + (p.role === 'SUP' && m >= 3 ? 8 : 0) + ROLE_AMBIENT[p.role]
+      if (m >= 1.4) p.xp += 96 * (p.role === 'SUP' ? 0.82 : p.role === 'JGL' ? 0.95 : 1)
       p.vision += ROLE_VISION[p.role] * (0.85 + 0.15 * p.macroSkill) * (m > 5 ? 1.15 : 0.8)
+      if (now >= p.nextBack) { shop(p, now); p.nextBack = now + rng.range(150, 270) }
     }
+    clearCamps(now)
 
     // lane drift and push (laning phase pushes gold into lane winners)
     for (const l of LANES) {
@@ -452,12 +551,18 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
 
   function event(now: number) {
     const m = now / 60
+    // a team far ahead with low-mental players sometimes forces a bad fight; late game also opens backdoor attempts
+    const gB0 = teamGold('blue'), gR0 = teamGold('red')
+    const lead: Side = gB0 >= gR0 ? 'blue' : 'red'
+    const leadMental = side$(lead).reduce((a, p) => a + p.mental, 0) / 5
     const w = {
       solo: m < 14 ? 0.8 : 0.15,
       gank: m >= 3.2 && m < 22 ? 1.4 : 0.2,
       skirmish: m >= 6 ? 1.0 : 0.2,
       fight: m >= 11 ? 0.8 + 0.12 * Math.min(10, (comp.blue.traits.engage + comp.red.traits.engage) / 2) : 0,
       split: m >= 12 ? 0.35 * ((comp.blue.traits.splitPush + comp.red.traits.splitPush) / 8) : 0,
+      throwFight: m >= 16 && Math.max(gB0, gR0) > Math.min(gB0, gR0) * 1.1 ? 1.0 * clamp(1 + (68 - leadMental) / 25, 0.4, 2.2) : 0,
+      backdoor: m >= 22 ? 0.9 * ((comp.blue.traits.splitPush + comp.red.traits.splitPush) / 10) : 0,
     }
     const entries = Object.entries(w) as [keyof typeof w, number][]
     let r = rng.next() * entries.reduce((a, [, v]) => a + v, 0), kind = entries[0][0]
@@ -490,7 +595,9 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       const jDef = (g.side === 'blue' ? jr : jb)
       const def = jDef && rng.chance(0.25) ? [...theirs, jDef] : theirs
       const pos = lanePos(l, 0.5 + 0.2 * lanePush[laneIdx(l)])
-      const f = resolveFight(g.side === 'blue' ? att : def, g.side === 'blue' ? def : att, 'gank', pos, now, l)
+      // lane already shoved into the victim's tower: it is a dive
+      const dive = m > 5 && (g.side === 'blue' ? lanePush[laneIdx(l)] > 0.35 : lanePush[laneIdx(l)] < -0.35)
+      const f = resolveFight(g.side === 'blue' ? att : def, g.side === 'blue' ? def : att, 'gank', pos, now, l, dive ? 'dive' : undefined)
       if (f && f.winner === g.side && m > 8 && rng.chance(0.15)) takeTower(g.side, l, now + 6, g)
       return
     }
@@ -528,6 +635,40 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
         const f = resolveFight(cand.side === 'blue' ? [cand] : defenders, cand.side === 'blue' ? defenders : [cand], 'skirmish', pos, now, l)
         if (f && f.winner === cand.side && rng.chance(0.5)) takeTower(cand.side, l, now + 5, cand)
       } else takeTower(cand.side, l, now + 10, cand)
+      return
+    }
+    if (kind === 'throwFight') {
+      // the leader sends only 2-3 players into a fight the whole losing team is ready for
+      const trail = other(lead)
+      const aL = alive(lead, now), aT = alive(trail, now)
+      if (aL.length < 3 || aT.length < 3) return
+      const sub = [...aL].sort(() => rng.next() - 0.5).slice(0, rng.int(2, 3))
+      const l = bestLane(lead)
+      const site = lanePos(l, clamp(0.5 + 0.22 * lanePush[laneIdx(l)], 0.1, 0.9))
+      const f = resolveFight(lead === 'blue' ? sub : aT, lead === 'blue' ? aT : sub, 'skirmish', jitter(site, 0.04), now, l)
+      if (f && f.winner === trail) {
+        push({ t: now + 6, type: 'fight', side: trail, x: site[0], y: site[1], big: true, text: `${teamName(lead)}의 무리한 교전! ${teamName(trail)} 역전의 발판` })
+        convert(trail, f, l, now + 10)
+      }
+      return
+    }
+    if (kind === 'backdoor') {
+      // the best split-pusher slips into the enemy base while the others are busy; macro decides whether the enemy reacts in time
+      const cand = parts.filter((p) => p.respawnAt <= now).sort((a, b) => b.splitPush * b.laneSkill - a.splitPush * a.laneSkill)[0]
+      if (!cand || cand.splitPush < 3) return
+      const def = other(cand.side), dAlive = alive(def, now)
+      const l = bestLane(cand.side)
+      const defMacro = dAlive.reduce((a, p) => a + p.macro, 0) / Math.max(1, dAlive.length)
+      const pOk = clamp(0.3 + (cand.macro - defMacro) / 100 + (dAlive.length < 4 ? 0.15 : 0), 0.1, 0.65)
+      if (rng.chance(pOk)) {
+        push({ t: now + 4, type: 'fight', side: cand.side, x: BASE[def][0], y: BASE[def][1], big: true, text: `${teamName(cand.side)} ${nm(cand)}의 백도어!` })
+        takeTower(cand.side, l, now + 8, cand)
+        if (!winner) tryNexus(cand.side, now + 12, 4)
+      } else if (dAlive.length >= 2) {
+        const guards = [...dAlive].sort(() => rng.next() - 0.5).slice(0, 2)
+        const pos = towerPos(def, l, Math.min(2, towerDown[def][laneIdx(l)]))
+        resolveFight(cand.side === 'blue' ? [cand] : guards, cand.side === 'blue' ? guards : [cand], 'skirmish', pos, now, l)
+      }
     }
   }
 
@@ -566,7 +707,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
   // ---- positions for a frame ----
   function placeFrame(now: number): XY[] {
     const out: XY[] = []
-    const recent = events.filter((e) => e.t >= now - 12 && e.t <= now + 2 && e.type !== 'tower')
+    const recent = events.filter((e) => e.t >= now - 12 && e.t <= now + 2 && e.type !== 'tower' && e.type !== 'item')
     const fightSite = recent.length ? ([recent[recent.length - 1].x, recent[recent.length - 1].y] as XY) : null
     for (const p of parts) {
       const isAlive = p.respawnAt <= now
@@ -577,14 +718,15 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       const sgn = p.side === 'blue' ? -1 : 1
       const base = clamp(0.5 + 0.22 * lanePush[li], 0.2, 0.8)
       if (now < 75) {
-        const target = p.home === 'JGL' ? jungleCamps(p.side)[0] : lanePos(p.home, p.side === 'blue' ? 0.3 : 0.7)
+        const target = p.home === 'JGL' ? CAMPS[p.side === 'blue' ? 0 : 6].pos : lanePos(p.home, p.side === 'blue' ? 0.3 : 0.7)
         const f = now / 75
         xy = [BASE[p.side][0] + (target[0] - BASE[p.side][0]) * f, BASE[p.side][1] + (target[1] - BASE[p.side][1]) * f]
       } else if (fightSite && (recent.some((e) => e.killer === p.idx || e.victim === p.idx || e.assists?.includes(p.idx)) || (m > 12 && rng.chance(0.7)))) {
         xy = jitter(fightSite, 0.035)
       } else if (p.home === 'JGL' && m < 14) {
-        const camps = jungleCamps(p.side)
-        xy = camps[Math.floor(now / 25 + p.idx) % camps.length]
+        // stands at the camp he cleared last (waiting for the next respawn: between top and mid of his jungle)
+        const lc = lastCamp[p.side]
+        xy = lc && now - lc.t < 45 ? CAMPS[lc.c].pos : CAMPS[(p.side === 'blue' ? 0 : 6) + 2].pos
       } else if (m < 14 || (p.role === 'TOP' && comp[p.side].type === 'split')) {
         const lane = p.home === 'JGL' ? 'MID' : p.home
         xy = lanePos(lane, clamp(base + sgn * 0.03 + (p.role === 'SUP' ? sgn * 0.01 : 0), 0.05, 0.95))
@@ -616,6 +758,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       dragons: [cnt.dragons.blue, cnt.dragons.red], barons: [cnt.barons.blue, cnt.barons.red],
       grubs: [cnt.grubs.blue, cnt.grubs.red], heralds: [cnt.heralds.blue, cnt.heralds.red],
       towerDown: { blue: [...towerDown.blue], red: [...towerDown.red] },
+      items: parts.map((p) => [...p.items]), campUp: [...campUp], respawnAt: parts.map((p) => Math.round(p.respawnAt)),
     })
   }
 
@@ -645,7 +788,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
     const kda = (p.kills * 1.0 + p.assists * 0.6) / Math.max(1, p.deaths)
     const score = kda * 1.2 + kp * 3 + dmgShare * 6 + (winner === p.side ? 2.5 : 0) + p.vision * 0.01
     return {
-      idx: p.idx, side: p.side, role: p.role, playerId: p.playerId, ign: p.ign, champId: p.champId,
+      idx: p.idx, side: p.side, role: p.role, playerId: p.playerId, ign: p.ign, champId: p.champId, items: [...p.items],
       kills: p.kills, deaths: p.deaths, assists: p.assists, cs: Math.round(p.cs), gold: Math.round(p.gold), level: level(p),
       dmgDealt: Math.round(p.dmgDealt), dmgTaken: Math.round(p.dmgTaken), vision: Math.round(p.vision),
       killParticipation: kp, dmgShare, goldShare: p.gold / tg[p.side], score,
@@ -657,6 +800,6 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
   return {
     winner, duration: t, seed: setup.seed, patchId: patch.id,
     blueTeamId: setup.blue.teamId, redTeamId: setup.red.teamId,
-    frames, events, parts: results, mvp, dragonTypes: dragonLog, comp,
+    frames, events, parts: results, mvp, dragonTypes: dragonLog, dragonOrder: [...dragonKinds], comp,
   }
 }

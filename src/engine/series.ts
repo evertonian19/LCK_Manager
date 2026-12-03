@@ -1,7 +1,8 @@
 import { PLAYERS } from '../data'
 import { aiChoose } from '../ai/draftAI'
 import { DRAFT_ORDER, applyAction, isDone, lockAfterGame, newDraft, slotPlayers, type DraftState } from './draft'
-import { simulateMatch, type MatchResult, type PartResult } from './matchSim'
+import { applyGame, readinessMap, type CondMap } from './condition'
+import { simulateMatch, type MatchResult, type MatchSetup, type PartResult } from './matchSim'
 import { Rng } from './rng'
 import type { Patch, Player, Side } from '../types'
 
@@ -29,32 +30,39 @@ export function aiDraftStep(d: DraftState, blueId: string, redId: string, patch:
   return applyAction(d, aiChoose({ d, side, patch, rng, mine, theirs }))
 }
 
-export function setupFromDraft(blueId: string, redId: string, d: DraftState, patch: Patch, seed: number) {
+export interface SetupExtras { condition?: Record<string, number>; focus?: MatchSetup['focus'] }
+
+export function setupFromDraft(blueId: string, redId: string, d: DraftState, patch: Patch, seed: number, extras: SetupExtras = {}): MatchSetup {
   // slots in role order (TOP..SUP); who plays which champion comes from slotPlayers (optimal unless the user swapped)
   const slots = (t: string, side: Side, picks: string[]) => {
     const roster = rosterOf(t), who = slotPlayers(picks, roster, d.assign?.[side])
     return roster.map((p) => ({ playerId: p.id, champId: picks[who.indexOf(p)] }))
   }
-  return { blue: { teamId: blueId, slots: slots(blueId, 'blue', d.picks.blue) }, red: { teamId: redId, slots: slots(redId, 'red', d.picks.red) }, patch, seed }
+  return { blue: { teamId: blueId, slots: slots(blueId, 'blue', d.picks.blue) }, red: { teamId: redId, slots: slots(redId, 'red', d.picks.red) }, patch, seed, ...extras }
 }
 
 /** Fully automatic game (both drafts by AI). Used for matches the user does not play. */
-export function simulateAutoGame(blueId: string, redId: string, locked: string[], patch: Patch, seed: number) {
+export function simulateAutoGame(blueId: string, redId: string, locked: string[], patch: Patch, seed: number, condition?: Record<string, number>) {
   const rng = new Rng(seed)
   let d = newDraft(locked)
   while (!isDone(d)) d = aiDraftStep(d, blueId, redId, patch, rng)
-  const result = simulateMatch(setupFromDraft(blueId, redId, d, patch, seed))
+  const result = simulateMatch(setupFromDraft(blueId, redId, d, patch, seed, { condition }))
   return { result, draft: d, summary: summarize(result, d) }
 }
 
-/** Plays a whole series automatically with fearless draft. Loser of the previous game picks blue side. */
-export function simulateAutoSeries(a: string, b: string, bestOf: 3 | 5, patch: Patch, seed: number): GameSummary[] {
+/**
+ * Plays a whole series automatically with fearless draft. Loser of the previous game picks blue side.
+ * With `cond` the players' condition/morale is used and wears down game by game inside the series (the caller persists it with applyGame).
+ */
+export function simulateAutoSeries(a: string, b: string, bestOf: 3 | 5, patch: Patch, seed: number, cond?: CondMap): GameSummary[] {
   const need = Math.ceil(bestOf / 2), wins: Record<string, number> = { [a]: 0, [b]: 0 }
   const games: GameSummary[] = []
   let locked: string[] = [], blue = new Rng(seed).chance(0.5) ? a : b
+  let map = cond
   for (let g = 0; wins[a] < need && wins[b] < need; g++) {
     const red = blue === a ? b : a
-    const { summary } = simulateAutoGame(blue, red, locked, patch, seed * 31 + g + 1)
+    const { summary } = simulateAutoGame(blue, red, locked, patch, seed * 31 + g + 1, map && readinessMap(map, [blue, red]))
+    if (map) map = applyGame(map, summary.parts, summary.winnerSide, summary.duration / 60)
     games.push(summary)
     wins[summary.winner]++
     locked = lockAfterGame(locked, summary.picks.blue, summary.picks.red)

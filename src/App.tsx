@@ -5,6 +5,7 @@ import { MetaReport } from './screens/MetaReport'
 import { PostMatch } from './screens/PostMatch'
 import { Fixtures } from './screens/Fixtures'
 import { Inbox } from './screens/Inbox'
+import { LockerRoom } from './screens/LockerRoom'
 import { Opposition } from './screens/Opposition'
 import { Scouting } from './screens/Scouting'
 import { Squad } from './screens/Squad'
@@ -37,6 +38,7 @@ export default function App() {
 function Screens({ screen, season, live, result }: { screen: string; season: unknown; live: unknown; result: unknown }) {
   if (screen !== 'title' && !season) return <TeamSelect />
   if (screen === 'draft' && live) return <DraftScreen />
+  if (screen === 'locker' && live) return <LockerRoom />
   if (screen === 'match' && result) return <MatchScreen />
   if (screen === 'post' && result) return <PostMatch />
   switch (screen) {

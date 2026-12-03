@@ -7,9 +7,11 @@ import { generatePatch } from '../engine/meta'
 import type { MatchResult } from '../engine/matchSim'
 import { Rng, newSeed } from '../engine/rng'
 import { simulateAutoSeries, summarize, type GameSummary } from '../engine/series'
+import { applyGame, restRound, type CondMap } from '../engine/condition'
+import { applyTalk, type TalkOutcome } from '../engine/teamTalk'
 import type { Patch } from '../types'
 
-export type Screen = 'title' | 'dashboard' | 'draft' | 'match' | 'post' | 'inbox' | 'squad' | 'opposition' | 'fixtures' | 'competition' | 'meta' | 'scouting'
+export type Screen = 'title' | 'dashboard' | 'draft' | 'match' | 'post' | 'locker' | 'inbox' | 'squad' | 'opposition' | 'fixtures' | 'competition' | 'meta' | 'scouting'
   | 'standings' | 'roster' | 'schedule' // legacy ids (old saves / links) map to the new ones in go()
 /** Screens inside the management shell (the only ones the back/forward history tracks). */
 export const SHELL_SCREENS: Screen[] = ['dashboard', 'inbox', 'squad', 'opposition', 'fixtures', 'competition', 'meta', 'scouting']
@@ -24,12 +26,15 @@ export interface Season {
 export interface Live {
   seriesId: string; blue: string; red: string; locked: string[]; games: GameSummary[]
   draft: DraftState; gameSeed: number; patchId: string
+  /** Locker-room instructions for the coming game (player id -> focus). */
+  focus?: Record<string, 'lane' | 'objective'>
 }
 
 interface State {
   screen: Screen
   userTeam: string | null
   season: Season | null
+  condition: CondMap // per player id; missing = START_COND
   live: Live | null
   result: MatchResult | null // not persisted
   history: Screen[]; fwd: Screen[] // not persisted
@@ -43,7 +48,9 @@ interface State {
   startNext: () => void
   setDraft: (d: DraftState) => void
   finishDraft: (r: MatchResult) => void
-  finishGame: () => void       // post-game: either next game of the series or close the series
+  finishGame: () => void       // post-game: either the locker room before the next game or close the series
+  holdTalk: (o: TalkOutcome) => void // locker room: apply the manager's talk to morale/condition and the next game's focus
+  leaveLocker: () => void      // locker room -> draft of the next game
   simulateRest: () => void     // when the user has no series: sim current round/playoff day
 }
 
@@ -55,10 +62,16 @@ const winnerOfSeries = (a: string, b: string, games: GameSummary[], bestOf: numb
   return wa >= need ? a : wb >= need ? b : undefined
 }
 
-function simulateSeries(s: Series, patch: Patch, seedBase: number): Series {
-  const games = simulateAutoSeries(s.a!, s.b!, s.bestOf, patch, seedBase + s.id.length * 7 + s.round * 131)
-  return { ...s, games, winner: winnerOfSeries(s.a!, s.b!, games, s.bestOf) }
+/** Simulates a series the user does not play; the players' condition carries in and the games wear it down. */
+function simulateSeries(s: Series, patch: Patch, seedBase: number, cond: CondMap): { series: Series; cond: CondMap } {
+  const games = simulateAutoSeries(s.a!, s.b!, s.bestOf, patch, seedBase + s.id.length * 7 + s.round * 131, cond)
+  let next = cond
+  for (const g of games) next = applyGame(next, g.parts, g.winnerSide, g.duration / 60)
+  return { series: { ...s, games, winner: winnerOfSeries(s.a!, s.b!, games, s.bestOf) }, cond: next }
 }
+
+/** A finished game day: players recover (every round in the regular season, every playoff day). */
+const withRest = (prev: Season, next: Season, c: CondMap) => (next.round !== prev.round || next.stage !== prev.stage || next.stage === 'playoffs' ? restRound(c) : c)
 
 /** Advance season state after a round of regular play or playoff day. */
 function afterSeries(season: Season, rng: Rng): Season {
@@ -86,7 +99,7 @@ function afterSeries(season: Season, rng: Rng): Season {
 export const useGame = create<State>()(
   persist(
     (set, get) => ({
-      screen: 'title', userTeam: null, season: null, live: null, result: null, history: [], fwd: [], inboxRead: [],
+      screen: 'title', userTeam: null, season: null, condition: {}, live: null, result: null, history: [], fwd: [], inboxRead: [],
       go: (to) => set((st) => {
         const screen = ALIAS[to] ?? to
         if (screen === st.screen) return st
@@ -102,11 +115,11 @@ export const useGame = create<State>()(
         return next ? { screen: next, fwd: st.fwd.slice(0, -1), history: [...st.history, st.screen] } : st
       }),
       markRead: (id) => set((st) => (st.inboxRead.includes(id) ? st : { inboxRead: [...st.inboxRead, id] })),
-      resetAll: () => set({ screen: 'title', userTeam: null, season: null, live: null, result: null, history: [], fwd: [], inboxRead: [] }),
+      resetAll: () => set({ screen: 'title', userTeam: null, season: null, condition: {}, live: null, result: null, history: [], fwd: [], inboxRead: [] }),
       newGame: (teamId) => {
         const seed = newSeed()
         set({
-          userTeam: teamId, live: null, result: null, screen: 'dashboard', history: [], fwd: [], inboxRead: [],
+          userTeam: teamId, condition: {}, live: null, result: null, screen: 'dashboard', history: [], fwd: [], inboxRead: [],
           season: { seed, regular: buildRegularSchedule(ids, seed), playoffs: [], round: 1, stage: 'regular', patches: [PATCHES[0]], champion: null },
         })
       },
@@ -116,25 +129,28 @@ export const useGame = create<State>()(
         if (!season || !userTeam) return
         const patch = currentPatch(season)
         let regular = season.regular, playoffs = season.playoffs
+        let cond = get().condition
+        const sim = (s: Series) => { const r = simulateSeries(s, patch, season.seed, cond); cond = r.cond; return r.series }
         let mine: Series | undefined
         if (season.stage === 'regular') {
-          regular = regular.map((s) => (s.round === season.round && s.a !== userTeam && s.b !== userTeam && !s.winner ? simulateSeries(s, patch, season.seed) : s))
+          regular = regular.map((s) => (s.round === season.round && s.a !== userTeam && s.b !== userTeam && !s.winner ? sim(s) : s))
           mine = regular.find((s) => s.round === season.round && (s.a === userTeam || s.b === userTeam))
         } else if (season.stage === 'playoffs') {
           const now = playableNow(playoffs)
           const myId = now.find((s) => s.a === userTeam || s.b === userTeam)?.id
-          playoffs = playoffs.map((s) => (now.some((n) => n.id === s.id) && s.id !== myId ? simulateSeries(s, patch, season.seed) : s))
+          playoffs = playoffs.map((s) => (now.some((n) => n.id === s.id) && s.id !== myId ? sim(s) : s))
           mine = playoffs.find((s) => s.id === myId)
         }
         const next: Season = { ...season, regular, playoffs }
         if (!mine || mine.winner) {
-          set({ season: afterSeries(next, new Rng(season.seed + season.round)), screen: 'dashboard' })
+          const after = afterSeries(next, new Rng(season.seed + season.round))
+          set({ season: after, condition: withRest(season, after, cond), screen: 'dashboard' })
           return
         }
         const rng = new Rng(season.seed + mine.id.length + mine.round * 17)
         const blue = rng.chance(0.5) ? mine.a! : mine.b!
         set({
-          season: next, result: null, screen: 'draft',
+          season: next, condition: cond, result: null, screen: 'draft',
           live: { seriesId: mine.id, blue, red: blue === mine.a ? mine.b! : mine.a!, locked: [], games: [], draft: newDraft([]), gameSeed: newSeed(), patchId: patch.id },
         })
       },
@@ -150,13 +166,15 @@ export const useGame = create<State>()(
         const all = [...season.regular, ...season.playoffs]
         const series = all.find((s) => s.id === live.seriesId)!
         const winner = winnerOfSeries(series.a!, series.b!, games, series.bestOf)
+        // everyone who played is tired and the result moves morale
+        const played = applyGame(get().condition, g.parts, g.winnerSide, g.duration / 60)
         if (!winner) {
-          // next game: loser picks blue
+          // next game: loser picks blue; the manager talks to the team in the locker room first
           const loser = g.winner === live.blue ? live.red : live.blue
           const locked = lockAfterGame(live.locked, g.picks.blue, g.picks.red)
           set({
-            result: null, screen: 'draft',
-            live: { ...live, games, locked, blue: loser, red: loser === live.blue ? live.red : live.blue, draft: newDraft(locked), gameSeed: newSeed() },
+            result: null, screen: 'locker', condition: played,
+            live: { ...live, games, locked, blue: loser, red: loser === live.blue ? live.red : live.blue, draft: newDraft(locked), gameSeed: newSeed(), focus: undefined },
           })
           return
         }
@@ -164,26 +182,32 @@ export const useGame = create<State>()(
         const upd = (list: Series[]) => list.map((s) => (s.id === done.id ? done : s))
         const next = afterSeries({ ...season, regular: upd(season.regular), playoffs: upd(season.playoffs) }, new Rng(season.seed + season.round * 3))
         void userTeam
-        set({ season: next, live: null, result: null, screen: 'dashboard' })
+        set({ season: next, condition: withRest(season, next, played), live: null, result: null, screen: 'dashboard' })
       },
+
+      holdTalk: (o) => set((st) => ({ condition: applyTalk(st.condition, o), live: st.live ? { ...st.live, focus: o.focus } : st.live })),
+      leaveLocker: () => set((st) => (st.live ? { screen: 'draft' } : st)),
 
       simulateRest: () => {
         const { season, userTeam } = get()
         if (!season) return
         const patch = currentPatch(season)
         let regular = season.regular, playoffs = season.playoffs
-        if (season.stage === 'regular') regular = regular.map((s) => (s.round === season.round && !s.winner ? simulateSeries(s, patch, season.seed) : s))
+        let cond = get().condition
+        const sim = (s: Series) => { const r = simulateSeries(s, patch, season.seed, cond); cond = r.cond; return r.series }
+        if (season.stage === 'regular') regular = regular.map((s) => (s.round === season.round && !s.winner ? sim(s) : s))
         else if (season.stage === 'playoffs') {
           const now = playableNow(playoffs).map((s) => s.id)
-          playoffs = playoffs.map((s) => (now.includes(s.id) ? simulateSeries(s, patch, season.seed) : s))
+          playoffs = playoffs.map((s) => (now.includes(s.id) ? sim(s) : s))
         }
         void userTeam
-        set({ season: afterSeries({ ...season, regular, playoffs }, new Rng(season.seed + season.round)) })
+        const after = afterSeries({ ...season, regular, playoffs }, new Rng(season.seed + season.round))
+        set({ season: after, condition: withRest(season, after, cond) })
       },
     }),
     {
       name: 'lck-manager-save-v2',
-      partialize: (s) => ({ userTeam: s.userTeam, season: s.season, inboxRead: s.inboxRead, screen: s.screen === 'title' ? 'title' : 'dashboard' }),
+      partialize: (s) => ({ userTeam: s.userTeam, season: s.season, condition: s.condition, inboxRead: s.inboxRead, screen: s.screen === 'title' ? 'title' : 'dashboard' }),
     },
   ),
 )

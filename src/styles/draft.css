@@ -142,3 +142,21 @@
 @keyframes banStamp { 0%, 38% { opacity: 0; transform: scale(2.4) } 50% { opacity: 1; transform: scale(0.94) } 56% { transform: scale(1) } 100% { opacity: 1; transform: scale(1) } }
 @keyframes banName { 0%, 20% { opacity: 0; transform: translate(-50%, 8px) } 34% { opacity: 1; transform: translate(-50%, 0) } 62% { opacity: 1 } 72%, 100% { opacity: 0 } }
 @keyframes banLand { 0% { opacity: 0; transform: scale(1.7); filter: brightness(2.2) } 100% { opacity: 1; transform: scale(1); filter: none } }
+
+/* ---- champion-select polish: step label, role tag, mastery dot, selection banner ---- */
+.step-label { font-size: 15px; letter-spacing: 0.12em; }
+.step-label.blue { color: #5fd3e6; text-shadow: 0 0 10px rgba(3, 151, 171, 0.8); }
+.step-label.red { color: #ff7a8c; text-shadow: 0 0 10px rgba(190, 30, 55, 0.8); }
+.role-tag { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: #a09b8c; }
+.role-tag b { color: var(--gold); letter-spacing: 0.08em; }
+.champ-tile { border-radius: 2px; overflow: hidden; }
+.champ-tile:hover:not(:disabled) img { filter: brightness(1.15); }
+.champ-tile .mastery { position: absolute; left: 4px; bottom: 16px; width: 8px; height: 8px; border-radius: 50%; border: 1px solid #010a13; box-shadow: 0 0 5px currentColor; }
+.champ-tile .mastery.hi { background: var(--teal); color: var(--teal); }
+.champ-tile .mastery.mid { background: var(--gold); color: var(--gold); }
+.champ-tile .mastery.lo { background: #5b5a56; color: #5b5a56; box-shadow: none; }
+.sel-banner { position: relative; flex: none; min-width: 0; width: 400px; max-width: 100%; height: 92px; background-size: cover; background-position: center 20%; border: 1px solid var(--gold-dim); box-shadow: inset 0 0 0 1px rgba(200, 170, 110, 0.15); overflow: hidden; }
+.sel-banner::before { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(1, 10, 19, 0.92) 0%, rgba(1, 10, 19, 0.7) 45%, rgba(1, 10, 19, 0.1) 100%); }
+.sel-info { position: relative; display: flex; flex-direction: column; justify-content: center; gap: 1px; height: 100%; padding: 0 14px; text-shadow: 0 1px 4px #000; }
+.sel-name { font-family: var(--font-title); font-size: 20px; letter-spacing: 0.08em; color: var(--gold-hi); }
+.sel-title { font-size: 11px; color: var(--gold); letter-spacing: 0.06em; }
