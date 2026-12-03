@@ -111,7 +111,7 @@ export function applyTalk(map: CondMap, outcome: TalkOutcome): CondMap {
   const next = { ...map }
   for (const r of outcome.reactions) {
     const c = condOf(map, r.playerId)
-    next[r.playerId] = { value: Math.max(0, Math.min(100, c.value + r.dValue)), morale: Math.max(-3, Math.min(3, c.morale + r.dMorale)) }
+    next[r.playerId] = { ...c, value: Math.max(0, Math.min(100, c.value + r.dValue)), morale: Math.max(-3, Math.min(3, c.morale + r.dMorale)) }
   }
   return next
 }

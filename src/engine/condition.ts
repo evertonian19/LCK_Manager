@@ -3,7 +3,7 @@ import type { Side } from '../types'
 import type { PartResult } from './matchSim'
 
 /** value: physical/mental freshness 0-100. morale: -3 (down) .. +3 (fired up). */
-export interface Cond { value: number; morale: number }
+export interface Cond { value: number; morale: number; /** Rounds a grudge lingers after a harsh talk backfired (0/undefined = none). */ upset?: number }
 export type CondMap = Record<string, Cond>
 
 export const START_COND: Cond = { value: 80, morale: 0 }
@@ -29,7 +29,7 @@ export function applyGame(map: CondMap, parts: PartResult[], winner: Side, minut
     const fatigue = 4 + (minutes > 35 ? 2 : 0) + (minutes < 24 ? -1 : 0)
     // score ~ 6 (bad) .. 16 (carry); the MVP-level game lifts morale, a feed game hurts it
     const dm = (won ? 0.7 : -0.7) + (p.score >= 15 ? 0.6 : p.score <= 6 ? -0.6 : 0)
-    next[p.playerId] = { value: clamp(c.value - fatigue, 0, 100), morale: clamp(c.morale + dm, -3, 3) }
+    next[p.playerId] = { ...c, value: clamp(c.value - fatigue, 0, 100), morale: clamp(c.morale + dm, -3, 3) }
   }
   return next
 }
@@ -37,7 +37,7 @@ export function applyGame(map: CondMap, parts: PartResult[], winner: Side, minut
 /** A game day passed without playing: players recover, morale drifts back to neutral. */
 export function restRound(map: CondMap): CondMap {
   const next: CondMap = {}
-  for (const [id, c] of Object.entries(map)) next[id] = { value: clamp(c.value + 12, 0, 100), morale: c.morale * 0.6 }
+  for (const [id, c] of Object.entries(map)) next[id] = { value: clamp(c.value + 12, 0, 100), morale: c.morale * 0.6, upset: Math.max(0, (c.upset ?? 0) - 1) }
   return next
 }
 

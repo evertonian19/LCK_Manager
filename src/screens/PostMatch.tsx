@@ -2,12 +2,16 @@ import { TEAM_BY_ID } from '../data'
 import { ChampIcon, TeamBadge } from '../components/Portraits'
 import { Btn, Card, fmtDur, k } from '../components/ui'
 import { COMP_LABEL } from '../engine/compAnalysis'
+import { PlayerAvatar } from '../components/Portraits'
+import { applyGame, condOf } from '../engine/condition'
+import { MOOD_COLOR, commentOf, matchRating, moodOf, personalityOf } from '../engine/psyche'
+import { PLAYER_BY_ID } from '../data'
 import { KillMap } from '../components/KillMap'
 import { useGame } from '../store/gameStore'
 import '../styles/postmatch.css'
 
 export function PostMatch() {
-  const { result: r, live, userTeam, finishGame } = useGame()
+  const { result: r, live, userTeam, finishGame, condition } = useGame()
   if (!r || !live) return null
   const f = r.frames[r.frames.length - 1]
   const winTeam = r.winner === 'blue' ? r.blueTeamId : r.redTeamId
@@ -19,6 +23,10 @@ export function PostMatch() {
   const over = wins(live.blue) >= need || wins(live.red) >= need
   const maxDmg = Math.max(...r.parts.map((p) => p.dmgDealt))
   const mvp = r.parts[r.mvp]
+  const rating = (i: number) => matchRating(r.parts[i], r.parts, r.mvp)
+  const mySide = userTeam === r.blueTeamId ? 'blue' : userTeam === r.redTeamId ? 'red' : null
+  const after = applyGame(condition, r.parts, r.winner, r.duration / 60)
+  const rc = (v: number) => (v >= 8 ? '#3ee0d1' : v >= 7 ? '#7bd88f' : v >= 6 ? '#e0bf7a' : '#ff8a91')
 
   const rows = (side: 'blue' | 'red') => r.parts.filter((p) => p.side === side).map((p) => (
     <tr key={p.idx} className={`border-t border-zinc-800 ${p.idx === r.mvp ? 'bg-amber-900/20' : ''}`}>
@@ -30,9 +38,10 @@ export function PostMatch() {
       <td className="w-40"><div className="flex items-center gap-1"><div className="h-2 flex-1 rounded bg-zinc-800"><div className="h-2 rounded bg-rose-500" style={{ width: `${(p.dmgDealt / maxDmg) * 100}%` }} /></div><span className="w-10 text-right text-xs">{k(p.dmgDealt)}</span></div></td>
       <td className="text-center text-xs text-zinc-400">{Math.round(p.dmgShare * 100)}%</td>
       <td className="text-center text-xs text-zinc-400">{k(p.dmgTaken)}</td><td className="text-center text-xs">{Math.round(p.killParticipation * 100)}%</td><td className="text-center text-xs">{p.vision}</td>
+      <td className="text-center font-bold" style={{ color: rc(rating(p.idx)) }}>{rating(p.idx).toFixed(1)}</td>
     </tr>
   ))
-  const head = <thead className="text-xs text-zinc-500"><tr><th /><th className="text-left">선수</th><th>K/D/A</th><th>KDA</th><th>CS</th><th>골드</th><th className="text-left">딜량</th><th>딜비중</th><th>받은피해</th><th>킬관여</th><th>시야</th></tr></thead>
+  const head = <thead className="text-xs text-zinc-500"><tr><th /><th className="text-left">선수</th><th>K/D/A</th><th>KDA</th><th>CS</th><th>골드</th><th className="text-left">딜량</th><th>딜비중</th><th>받은피해</th><th>킬관여</th><th>시야</th><th>평점</th></tr></thead>
 
   return (
     <div className="mx-auto max-w-6xl space-y-4 p-6">
@@ -54,6 +63,26 @@ export function PostMatch() {
           <b>{COMP_LABEL[r.comp.blue.type]}</b><span className="text-zinc-500">조합</span><b>{COMP_LABEL[r.comp.red.type]}</b>
         </div>
       </Card>
+      {mySide && (
+        <Card title="우리 선수 평점 · 심리 상태">
+          <div className="grid gap-3 sm:grid-cols-5">
+            {r.parts.filter((p) => p.side === mySide).map((p) => {
+              const v = rating(p.idx), pl = PLAYER_BY_ID[p.playerId]
+              const before = condOf(condition, p.playerId), now = condOf(after, p.playerId)
+              const mood = moodOf(now, v), pers = pl ? personalityOf(pl) : null, dm = now.morale - before.morale
+              return (
+                <div key={p.playerId} className="rate-card">
+                  <div className="flex items-center gap-2"><PlayerAvatar playerId={p.playerId} size={40} /><div><b>{p.ign}</b><small>{p.role} · {p.kills}/{p.deaths}/{p.assists}</small></div></div>
+                  <div className="rate-num" style={{ color: rc(v) }}>{v.toFixed(1)}{p.idx === r.mvp && <i>MVP</i>}</div>
+                  <span className="rate-mood" style={{ color: MOOD_COLOR[mood], borderColor: MOOD_COLOR[mood] }}>{mood}</span>
+                  <small className={dm >= 0 ? 'up' : 'down'}>사기 {dm >= 0 ? '▲' : '▼'} {Math.abs(dm).toFixed(1)}{pers ? ` · ${pers.label}` : ''}</small>
+                  <p>{commentOf(p, v)}</p>
+                </div>
+              )
+            })}
+          </div>
+        </Card>
+      )}
       <Card title={`${TEAM_BY_ID[r.blueTeamId].name} (블루)`}><table className="w-full text-sm">{head}<tbody>{rows('blue')}</tbody></table></Card>
       <Card title={`${TEAM_BY_ID[r.redTeamId].name} (레드)`}><table className="w-full text-sm">{head}<tbody>{rows('red')}</tbody></table></Card>
       <Card title="킬 히트맵"><KillMap result={r} /></Card>
