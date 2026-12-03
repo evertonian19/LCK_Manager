@@ -2,18 +2,17 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { audio } from '../audio/audio'
 import { laneEdge, synergy } from '../ai/draftBrain'
 import { fillMissingPicks } from '../ai/draftAI'
-import { CHAMPIONS, CHAMP_BY_ID, TEAM_BY_ID, proName } from '../data'
-import { ChampIcon, TeamBadge, TierBadge } from '../components/Portraits'
+import { CHAMPIONS, CHAMP_BY_ID, TEAM_BY_ID } from '../data'
+import { ChampIcon, TeamLogo, TierBadge } from '../components/Portraits'
 import { DRAFT_ORDER, applyAction, currentStep, isDone, skipAction, slotPlayers, swapAction, unavailable, type DraftState } from '../engine/draft'
 import { readinessMap } from '../engine/condition'
 import { simulateMatch } from '../engine/matchSim'
 import { TIER_SCORE, tierOf } from '../engine/meta'
-import { CondMeter } from '../components/Condition'
+import { coachOf } from '../engine/coach'
 import { Rng } from '../engine/rng'
 import { aiDraftStep, rosterOf, setupFromDraft } from '../engine/series'
 import { currentPatch, useGame } from '../store/gameStore'
 import type { Pos, Side } from '../types'
-import { DEFAULT_SPELLS, SPELLS, spellIcon } from '../engine/spells'
 import { Lineup } from './Lineup'
 import '../styles/draft.css'
 import '../styles/cs.css'
@@ -35,7 +34,7 @@ const centeredArt = (id: string) => `https://ddragon.leagueoflegends.com/cdn/img
 function BanRow({ side, d, fx, active }: { side: Side; d: DraftState; fx: Fx | null; active: boolean }) {
   const nextBan = d.bans[side].length
   return (
-    <div className="flex gap-1.5">
+    <div className="bc-banrow">
       {[0, 1, 2, 3, 4].map((i) => {
         const id = d.bans[side][i]
         const just = fx?.kind === 'ban' && fx.side === side && fx.slot === i
@@ -79,7 +78,19 @@ function BanReveal({ fx }: { fx: Fx }) {
   )
 }
 
-/** Five broadcast-style tiles of one side: champion art with the player's name, an empty slot shows the role and who is still to pick. */
+/** Minimal position glyphs (top / jungle / mid / bot / support) for the pick tiles. */
+function RoleIcon({ role }: { role: Pos }) {
+  const d: Record<Pos, string> = {
+    TOP: 'M4 4h10v2H6v8H4zM8 8h8v8H8z',
+    JGL: 'M10 2l3 6 5 2-5 2-3 6-3-6-5-2 5-2z',
+    MID: 'M3 17L17 3v4L7 17zM13 17l4-4v4z',
+    ADC: 'M16 16H6v-2h8V6h2zM12 12H4V4h8z',
+    SUP: 'M10 3l2 5h5l-4 3 2 6-5-4-5 4 2-6-4-3h5z',
+  }
+  return <svg className="role-ico" viewBox="0 0 20 20" aria-label={role}><path d={d[role]} fill="currentColor" /></svg>
+}
+
+/** Five broadcast tiles of one side: slot tag top-left, player name bottom-left, role bottom-right; an empty slot shows only those. */
 function PickTiles({ side, d, fx, active, preview, roster, canSwap, swapFrom, swapped, onSwap }: {
   side: Side; d: DraftState; fx: Fx | null; active: boolean; preview: string | null; roster: ReturnType<typeof rosterOf>
   canSwap: boolean; swapFrom: number | null; swapped: number[]; onSwap: (i: number) => void
@@ -97,21 +108,17 @@ function PickTiles({ side, d, fx, active, preview, roster, canSwap, swapFrom, sw
         const champ = id ? CHAMP_BY_ID[id] : showPreview ? CHAMP_BY_ID[preview!] : null
         const just = fx?.kind === 'pick' && fx.side === side && fx.slot === i
         const player = id ? who[i] : waiting[i - picks.length]
-        const offRole = !!(id && player && !CHAMP_BY_ID[id].positions.includes(player.role))
         return (
           <div
             key={`${i}-${id ?? ''}-${who[i]?.id ?? ''}`}
             className={`bc-tile ${side} ${champ ? 'has' : 'empty'} ${showPreview ? 'preview' : ''} ${isNext ? 'active' : ''} ${just ? 'just' : ''} ${swapped.includes(i) ? 'swapped' : ''} ${swapFrom === i ? 'swap-from' : ''}`}
           >
-            {champ ? <img className="art" src={champ.splash} alt="" /> : <span className="role">{player?.role ?? ''}</span>}
+            {champ && <img className="art" src={champ.splash} alt="" />}
             {just && <span className="ring" />}
-            {player && id && <div className="spells">{DEFAULT_SPELLS[player.role].map((sp) => <img key={sp} src={spellIcon(sp)} alt={SPELLS[sp].name} title={SPELLS[sp].name} />)}</div>}
+            <span className="tag">{side === 'blue' ? 'B' : 'R'}{i + 1}</span>
             {canSwap && id && <button className="swap-btn" title={swapFrom === null ? '챔피언 교체' : swapFrom === i ? '취소' : '여기와 교체'} aria-label="챔피언 교체" onClick={() => onSwap(i)}>⇄</button>}
-            <div className="cap" title={player ? proName(player) : undefined}>
-              {champ && <small>{champ.name}{player ? ` · 숙련 ${player.pool[champ.id] ?? '풀 밖'}` : ''}{offRole ? ' · 이탈' : ''}</small>}
-              <b>{player ? player.ign : `픽 ${i + 1}`}</b>
-              {player && <span className="cm"><CondMeter playerId={player.id} compact /></span>}
-            </div>
+            <b className="name">{(player?.ign ?? '').toUpperCase()}</b>
+            {player && <RoleIcon role={player.role} />}
           </div>
         )
       })}
@@ -273,6 +280,7 @@ export function DraftScreen() {
   const bgChamp = sel ?? hover ?? fx?.champId ?? lastPick
   const series = [...season!.regular, ...season!.playoffs].find((x) => x.id === live!.seriesId)
   const wins = (t: string) => live!.games.filter((g) => g.winner === t).length
+  const need = Math.ceil((series?.bestOf ?? 3) / 2)
   const pickerOpen = myTurn && !done && swapFrom === null
 
   return (
@@ -320,23 +328,32 @@ export function DraftScreen() {
       </div>
 
       <div className="bc-bottom">
+        <div className="bc-pill-wrap"><div className={`bc-banner ${step?.side ?? ''}`}><b>{stepLabel}</b><small>{caption}</small></div></div>
         <div className="bc-row">
-          <div className="bc-bans left"><BanRow side="blue" d={d} fx={fx} active={!!step && step.side === 'blue' && banPhase} /></div>
-          <div className={`bc-banner ${step?.side ?? ''}`}>
-            <b>{stepLabel}</b>
-            <small>{caption}</small>
+          <div className="bc-banbox left">
+            <span className="lab">COACH: {(coachOf(live!.blue)?.ign ?? '-').toUpperCase()}</span>
+            <BanRow side="blue" d={d} fx={fx} active={!!step && step.side === 'blue' && banPhase} />
           </div>
-          <div className="bc-bans right"><BanRow side="red" d={d} fx={fx} active={!!step && step.side === 'red' && banPhase} /></div>
+          <div className="bc-banbox mid">
+            <span className="lab">SERIES BAN</span>
+            <div className="bc-series">{live!.locked.length ? live!.locked.slice(-10).map((id) => <img key={id} src={CHAMP_BY_ID[id].icon} alt={CHAMP_BY_ID[id].name} title={CHAMP_BY_ID[id].name} />) : <em>-</em>}</div>
+          </div>
+          <div className="bc-banbox right">
+            <span className="lab">COACH: {(coachOf(live!.red)?.ign ?? '-').toUpperCase()}</span>
+            <BanRow side="red" d={d} fx={fx} active={!!step && step.side === 'red' && banPhase} />
+          </div>
         </div>
         <div className={`bc-timer ${left <= 5 && !done ? 'low' : ''}`}><i style={{ width: `${(done ? 0 : frac) * 100}%` }} /></div>
         <div className="bc-bar">
           <PickTiles side="blue" d={d} fx={fx} active={!!step && step.side === 'blue' && !banPhase} preview={userSide === 'blue' && myTurn && !banPhase ? sel : null} roster={rosters.blue} canSwap={userSide === 'blue' && d.picks.blue.length >= 2} swapFrom={userSide === 'blue' ? swapFrom : null} swapped={userSide === 'blue' ? swapped : []} onSwap={onSwap} />
           <div className="bc-center">
-            <small>{series?.label ?? '매치'} · {live!.games.length + 1}세트</small>
-            <em>{TEAM_BY_ID[live!.blue].short} 선픽</em>
-            <div className="bc-vs"><TeamBadge id={live!.blue} size={34} /><span>▸</span><TeamBadge id={live!.red} size={34} /></div>
-            <div className="bc-score"><b>{wins(live!.blue)}</b><b>{wins(live!.red)}</b></div>
-            <small>PATCH {patch.id}{live!.locked.length > 0 ? ` · 🔒 ${live!.locked.length}` : ''}</small>
+            <div className="bc-pips"><span>{Array.from({ length: need }, (_, i) => <i key={i} className={i < wins(live!.blue) ? 'on' : ''} />)}</span><span>{Array.from({ length: need }, (_, i) => <i key={i} className={i < wins(live!.red) ? 'on' : ''} />)}</span></div>
+            <div className="bc-logos">
+              <div><TeamLogo id={live!.blue} size={54} /><b>{TEAM_BY_ID[live!.blue].short}</b></div>
+              <div><TeamLogo id={live!.red} size={54} /><b>{TEAM_BY_ID[live!.red].short}</b></div>
+            </div>
+            <small>{live!.games.length + 1}세트 · {TEAM_BY_ID[live!.blue].short} 선픽</small>
+            <small>PATCH {patch.id}</small>
           </div>
           <PickTiles side="red" d={d} fx={fx} active={!!step && step.side === 'red' && !banPhase} preview={userSide === 'red' && myTurn && !banPhase ? sel : null} roster={rosters.red} canSwap={userSide === 'red' && d.picks.red.length >= 2} swapFrom={userSide === 'red' ? swapFrom : null} swapped={userSide === 'red' ? swapped : []} onSwap={onSwap} />
         </div>
