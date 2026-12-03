@@ -1,6 +1,6 @@
 import { INTL_PLAYERS, PLAYERS, TEAM_BY_ID } from '../data'
 import { aiChoose } from '../ai/draftAI'
-import { DRAFT_ORDER, applyAction, isDone, lockAfterGame, newDraft, slotPlayers, type DraftState } from './draft'
+import { DRAFT_ORDER, applyAction, isDone, lockAfterGame, finalPlayers, newDraft, type DraftState } from './draft'
 import { applyGame, readinessMap, type CondMap } from './condition'
 import { coachEdge } from './coach'
 import { simulateMatch, type MatchResult, type MatchSetup, type PartResult } from './matchSim'
@@ -36,7 +36,7 @@ export interface SetupExtras { condition?: Record<string, number>; focus?: Match
 export function setupFromDraft(blueId: string, redId: string, d: DraftState, patch: Patch, seed: number, extras: SetupExtras = {}): MatchSetup {
   // slots in role order (TOP..SUP); who plays which champion comes from slotPlayers (optimal unless the user swapped)
   const slots = (t: string, side: Side, picks: string[]) => {
-    const roster = rosterOf(t), who = slotPlayers(picks, roster, d.assign?.[side])
+    const roster = rosterOf(t), who = finalPlayers(d, side, roster)
     return roster.map((p) => ({ playerId: p.id, champId: picks[who.indexOf(p)] }))
   }
   return { blue: { teamId: blueId, slots: slots(blueId, 'blue', d.picks.blue) }, red: { teamId: redId, slots: slots(redId, 'red', d.picks.red) }, patch, seed, coachEdge: { blue: coachEdge(blueId), red: coachEdge(redId) }, ...extras }

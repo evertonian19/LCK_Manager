@@ -75,3 +75,6 @@
 
 /* keep the global volume control out of the pick bar */
 body:has(.bc) .fixed.bottom-4.right-4 { bottom: auto; top: 12px; right: 12px; }
+.bc-tile .off-role { position: absolute; z-index: 3; bottom: 4px; left: 50%; transform: translateX(-50%); font-size: 12px; color: #f0b232; text-shadow: 0 0 4px #000; }
+.bc-pill-wrap { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.bc-pill-wrap .final-ok { min-width: 150px; }

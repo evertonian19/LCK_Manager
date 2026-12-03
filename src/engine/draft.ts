@@ -25,6 +25,8 @@ export interface DraftState {
   autoFilled: Record<Side, string[]>
   /** Player id for each pick index, set by the user's champion swaps (absent = automatic assignment). */
   assign?: Partial<Record<Side, string[]>>
+  /** The 15 s swap window after the last pick is over (assign is final). */
+  final?: boolean
 }
 
 export const newDraft = (locked: string[] = []): DraftState => ({
@@ -124,11 +126,31 @@ export function slotPlayers(picks: string[], roster: Player[], manual?: string[]
   return out
 }
 
+/**
+ * Pick-order binding: pick i belongs to the roster's i-th player (TOP, JGL, MID, ADC, SUP) until teams swap. Later picks never move earlier owners;
+ * `slotPlayers` (the AI's role inference above) is only used by the AI and for the automatic optimum of teams that never swapped.
+ */
+export function ownerPlayers(picks: string[], roster: Player[], manual?: string[]): Player[] {
+  return picks.map((_, i) => roster.find((p) => p.id === manual?.[i]) ?? roster[i])
+}
+
 /** Swaps the players of two picks (champions trade owners). Returns a new state. */
 export function swapAction(d: DraftState, side: Side, i: number, j: number, roster: Player[]): DraftState {
-  const cur = slotPlayers(d.picks[side], roster, d.assign?.[side]).map((p) => p.id)
+  const cur = ownerPlayers(d.picks[side], roster, d.assign?.[side]).map((p) => p.id)
   if (i === j || i < 0 || j < 0 || i >= cur.length || j >= cur.length) return d
   ;[cur[i], cur[j]] = [cur[j], cur[i]]
   return { ...d, assign: { ...d.assign, [side]: cur } }
 }
+
+/** The AI's arrangement after the draft: the champion→player assignment with the best mastery and position fit (same as the match optimum). */
+export function arrangeBest(d: DraftState, side: Side, roster: Player[]): DraftState {
+  const picks = d.picks[side]
+  if (picks.length !== 5) return d
+  const fits = assignRoles(picks, roster)
+  return { ...d, assign: { ...d.assign, [side]: picks.map((c) => fits.find((f) => f.champId === c)!.playerId) } }
+}
+
+/** Players per pick for the match: the finalized (swapped/arranged) assignment if there is one, otherwise the optimum. */
+export const finalPlayers = (d: DraftState, side: Side, roster: Player[]): Player[] =>
+  d.assign?.[side]?.length === 5 ? ownerPlayers(d.picks[side], roster, d.assign[side]) : slotPlayers(d.picks[side], roster)
 export { ROLES }

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { PLAYERS, PATCHES } from '../src/data'
 import { aiChoose, openPlayers } from '../src/ai/draftAI'
 import { CHAMP_BY_ID } from '../src/data'
-import { DRAFT_ORDER, applyAction, assignRoles, canSelect, isDone, lockAfterGame, newDraft, slotPlayers, swapAction } from '../src/engine/draft'
+import { DRAFT_ORDER, applyAction, assignRoles, canSelect, isDone, lockAfterGame, newDraft, ownerPlayers, arrangeBest, swapAction } from '../src/engine/draft'
 import { setupFromDraft } from '../src/engine/series'
 import { Rng } from '../src/engine/rng'
 import type { Side } from '../src/types'
@@ -115,21 +115,32 @@ describe('draft timeout', () => {
     expect(supBans / bans).toBe(0)
   })
 
-  it('slotPlayers matches assignRoles for a full draft, and swaps trade exactly two players', () => {
+  it('pick i belongs to the roster player i; swaps trade exactly two owners and later picks never move earlier owners', () => {
     const d = runDraft([], 5)
     const r = roster('T1')
-    const base = slotPlayers(d.picks.blue, r)
-    const fits = assignRoles(d.picks.blue, r)
-    base.forEach((p, i) => expect(fits.find((f) => f.playerId === p.id)!.champId).toBe(d.picks.blue[i]))
+    const base = ownerPlayers(d.picks.blue, r)
+    base.forEach((p, i) => expect(p.id).toBe(r[i].id))
     const sw = swapAction(d, 'blue', 0, 3, r)
-    const after = slotPlayers(sw.picks.blue, r, sw.assign?.blue)
+    const after = ownerPlayers(sw.picks.blue, r, sw.assign?.blue)
     expect(after[0].id).toBe(base[3].id)
     expect(after[3].id).toBe(base[0].id)
     ;[1, 2, 4].forEach((i) => expect(after[i].id).toBe(base[i].id))
     expect(new Set(after.map((p) => p.id)).size).toBe(5)
+    // the same swap made when only 3 picks existed stays after two more picks
+    const early = swapAction({ ...d, picks: { ...d.picks, blue: d.picks.blue.slice(0, 3) } }, 'blue', 0, 1, r)
+    const later = ownerPlayers(d.picks.blue, r, early.assign?.blue)
+    expect(later.slice(0, 2).map((p) => p.id)).toEqual([r[1].id, r[0].id])
+    expect(later.slice(2).map((p) => p.id)).toEqual([r[2].id, r[3].id, r[4].id])
   })
-  it('setupFromDraft honours swaps and keeps one slot per role', () => {
-    const d = runDraft([], 6)
+  it('arrangeBest equals the assignRoles optimum', () => {
+    const d = runDraft([], 7)
+    const r = roster('T1')
+    const nd = arrangeBest(d, 'blue', r)
+    const fits = assignRoles(d.picks.blue, r)
+    ownerPlayers(nd.picks.blue, r, nd.assign?.blue).forEach((p, i) => expect(fits.find((f) => f.playerId === p.id)!.champId).toBe(d.picks.blue[i]))
+  })
+  it('setupFromDraft honours the finalized assignment and keeps one slot per role', () => {
+    const d = arrangeBest(arrangeBest(runDraft([], 6), 'blue', roster('T1')), 'red', roster('GEN'))
     const r = roster('T1')
     const sw = swapAction(d, 'blue', 1, 2, r)
     const base = setupFromDraft('T1', 'GEN', d, PATCHES[0], 1).blue.slots

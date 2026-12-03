@@ -5,7 +5,7 @@ import { laneEdge, synergy } from '../ai/draftBrain'
 import { fillMissingPicks } from '../ai/draftAI'
 import { CHAMPIONS, CHAMP_BY_ID, TEAM_BY_ID } from '../data'
 import { ChampIcon, TeamLogo, TierBadge } from '../components/Portraits'
-import { DRAFT_ORDER, applyAction, currentStep, isDone, skipAction, slotPlayers, swapAction, unavailable, type DraftState } from '../engine/draft'
+import { DRAFT_ORDER, applyAction, arrangeBest, currentStep, isDone, ownerPlayers, skipAction, slotPlayers, swapAction, unavailable, type DraftState } from '../engine/draft'
 import { readinessMap } from '../engine/condition'
 import { simulateMatch } from '../engine/matchSim'
 import { TIER_SCORE, tierOf } from '../engine/meta'
@@ -86,8 +86,7 @@ function PickTiles({ side, d, fx, active, preview, roster, canSwap, swapFrom, sw
   canSwap: boolean; swapFrom: number | null; swapped: number[]; onSwap: (i: number) => void
 }) {
   const picks = d.picks[side]
-  const who = slotPlayers(picks, roster, d.assign?.[side])
-  const waiting = roster.filter((p) => !who.includes(p))
+  const who = ownerPlayers(picks, roster, d.assign?.[side])
   const nextSlot = picks.length
   return (
     <div className={`bc-tiles ${side}`}>
@@ -97,7 +96,8 @@ function PickTiles({ side, d, fx, active, preview, roster, canSwap, swapFrom, sw
         const showPreview = isNext && !!preview
         const champ = id ? CHAMP_BY_ID[id] : showPreview ? CHAMP_BY_ID[preview!] : null
         const just = fx?.kind === 'pick' && fx.side === side && fx.slot === i
-        const player = id ? who[i] : waiting[i - picks.length]
+        const player = id ? who[i] : roster[i]
+        const offRole = !!id && !!player && !CHAMP_BY_ID[id].positions.includes(player.role)
         return (
           <div
             key={`${i}-${id ?? ''}-${who[i]?.id ?? ''}`}
@@ -109,6 +109,7 @@ function PickTiles({ side, d, fx, active, preview, roster, canSwap, swapFrom, sw
             {canSwap && id && <button className="swap-btn" title={swapFrom === null ? '챔피언 교체' : swapFrom === i ? '취소' : '여기와 교체'} aria-label="챔피언 교체" onClick={() => onSwap(i)}>⇄</button>}
             <b className="name">{(player?.ign ?? '').toUpperCase()}</b>
             {player && <RoleIcon role={player.role} />}
+            {offRole && <span className="off-role" title="이 라인에서 거의 쓰이지 않는 챔피언입니다">⚠</span>}
           </div>
         )
       })}
@@ -230,6 +231,44 @@ export function DraftScreen() {
     if (done && (d.picks.blue.length < 5 || d.picks.red.length < 5)) setDraft(fillMissingPicks(d, patch, rng.current, rosters))
   }, [done]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // swap window: after the last pick both teams get 15 s to trade champions between players; the AI arranges itself a few seconds in
+  const FINAL_SECS = 15
+  const full = done && d.picks.blue.length === 5 && d.picks.red.length === 5
+  const finalizing = full && !d.final
+  const [finalLeft, setFinalLeft] = useState(FINAL_SECS)
+  const finalEnd = useRef(0)
+  const finish = useRef<() => void>(() => {})
+  finish.current = () => {
+    const cur = useGame.getState().live!.draft
+    if (cur.final) return
+    let nd = cur
+    for (const sd of ['blue', 'red'] as Side[]) {
+      if (sd === userSide) nd = { ...nd, assign: { ...nd.assign, [sd]: ownerPlayers(nd.picks[sd], rosters[sd], nd.assign?.[sd]).map((p) => p.id) } }
+      else if (nd.assign?.[sd]?.length !== 5) nd = arrangeBest(nd, sd, rosters[sd])
+    }
+    setDraft({ ...nd, final: true })
+  }
+  useEffect(() => {
+    if (!finalizing) return
+    finalEnd.current = Date.now() + FINAL_SECS * 1000
+    let arranged = false, lastWhole = -1
+    const id = setInterval(() => {
+      const rem = Math.max(0, (finalEnd.current - Date.now()) / 1000)
+      setFinalLeft(rem)
+      if (!arranged && rem <= FINAL_SECS - 4) {
+        arranged = true
+        const cur = useGame.getState().live!.draft
+        const ai: Side = userSide === 'blue' ? 'red' : 'blue'
+        const nd = arrangeBest(cur, ai, rosters[ai])
+        if (nd !== cur) { audio.sfx('swapOk'); setDraft(nd) }
+      }
+      const whole = Math.ceil(rem)
+      if (whole <= 5 && whole > 0 && whole !== lastWhole) { lastWhole = whole; audio.sfx('tick') }
+      if (rem <= 0) { clearInterval(id); finish.current() }
+    }, 200)
+    return () => clearInterval(id)
+  }, [finalizing]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const list = useMemo(() => CHAMPIONS
     .filter((c) => (tab === 'ALL' || c.positions.includes(tab)) && (!q || c.name.includes(q) || c.id.toLowerCase().includes(q.toLowerCase())))
     .sort((a, b) => TIER_SCORE[tierOf(patch, b.id)] - TIER_SCORE[tierOf(patch, a.id)] || a.name.localeCompare(b.name, 'ko')), [tab, q, patch])
@@ -254,7 +293,7 @@ export function DraftScreen() {
     audio.sfx(step?.kind === 'ban' ? 'banClick' : 'lockin')
     setDraft(applyAction(d, sel))
   }
-  const ready = done && d.picks.blue.length === 5 && d.picks.red.length === 5
+  const ready = full && !!d.final
   const build = (cond: typeof condition) => simulateMatch(setupFromDraft(live!.blue, live!.red, d, patch, live!.gameSeed, {
     condition: readinessMap(cond, [live!.blue, live!.red]), focus: live!.focus, growth,
   }))
@@ -281,15 +320,15 @@ export function DraftScreen() {
 
   // "블루 팀 픽 3": which side acts and which of its bans/picks this is
   const stepNo = step ? DRAFT_ORDER.slice(0, d.step).filter((s) => s.side === step.side && s.kind === step.kind).length + 1 : 0
-  const stepLabel = done || !step ? '밴픽 완료' : `${step.side === 'blue' ? '블루' : '레드'} 팀 ${banPhase ? '밴' : '픽'} ${stepNo}`
-  const caption = swapFrom !== null ? '교체할 챔피언을 선택하세요 (Esc: 취소)' : done ? '경기 준비 완료'
+  const stepLabel = finalizing ? '최종 확인' : done || !step ? '밴픽 완료' : `${step.side === 'blue' ? '블루' : '레드'} 팀 ${banPhase ? '밴' : '픽'} ${stepNo}`
+  const caption = swapFrom !== null ? '교체할 챔피언을 선택하세요 (Esc: 취소)' : finalizing ? `${Math.ceil(finalLeft)}초 안에 선수와 챔피언을 서로 교체하세요 (⇄)` : done ? '경기 준비 완료'
     : myTurn ? (banPhase ? '밴할 챔피언을 선택하세요' : '챔피언을 선택하세요')
     : `${TEAM_BY_ID[step!.side === 'blue' ? live!.blue : live!.red].short}가 ${banPhase ? '밴' : '픽'}하는 중...`
   // the button says what it will do right now (ban vs lock-in) and who has the turn
   const confirmLabel = !myTurn ? '상대 차례'
     : banPhase ? (sel ? '챔피언 금지' : '금지할 챔피언을 선택')
     : (sel ? '선택 확정' : '챔피언을 선택')
-  const frac = Math.max(0, Math.min(1, left / DURATION))
+  const frac = Math.max(0, Math.min(1, finalizing ? finalLeft / FINAL_SECS : left / DURATION))
 
   if (ready && preview) {
     const wins = (t: string) => live!.games.filter((g) => g.winner === t).length
@@ -346,7 +385,7 @@ export function DraftScreen() {
       </div>
 
       <div className="bc-bottom">
-        <div className="bc-pill-wrap"><div className={`bc-banner ${step?.side ?? ''}`}><b>{stepLabel}</b><small>{caption}</small></div></div>
+        <div className="bc-pill-wrap"><div className={`bc-banner ${step?.side ?? ''}`}><b>{stepLabel}</b><small>{caption}</small></div>{finalizing && <button className="cs-lock ready final-ok" onClick={() => { audio.sfx('lockin'); finish.current() }}>준비 완료 🔒</button>}</div>
         <div className="bc-row">
           <div className="bc-banbox left">
             <span className="lab">COACH: {(coachOf(live!.blue)?.ign ?? '-').toUpperCase()}</span>
@@ -361,7 +400,7 @@ export function DraftScreen() {
             <BanRow side="red" d={d} fx={fx} active={!!step && step.side === 'red' && banPhase} />
           </div>
         </div>
-        <div className={`bc-timer ${left <= 5 && !done ? 'low' : ''}`}><i style={{ width: `${(done ? 0 : frac) * 100}%` }} /></div>
+        <div className={`bc-timer ${(finalizing ? finalLeft : left) <= 5 && (finalizing || !done) ? 'low' : ''}`}><i style={{ width: `${((done && !finalizing) ? 0 : frac) * 100}%` }} /></div>
         <div className="bc-bar">
           <PickTiles side="blue" d={d} fx={fx} active={!!step && step.side === 'blue' && !banPhase} preview={userSide === 'blue' && myTurn && !banPhase ? sel : null} roster={rosters.blue} canSwap={userSide === 'blue' && d.picks.blue.length >= 2} swapFrom={userSide === 'blue' ? swapFrom : null} swapped={userSide === 'blue' ? swapped : []} onSwap={onSwap} />
           <div className="bc-center">

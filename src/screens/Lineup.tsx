@@ -14,7 +14,7 @@ import '../styles/lineup.css'
 
 const art = (id: string) => `https://ddragon.leagueoflegends.com/cdn/img/champion/centered/${id}_0.jpg`
 const ROLE_ORDER = ['TOP', 'JGL', 'MID', 'ADC', 'SUP']
-const SECONDS = 25
+const SECONDS = 10
 
 function Strip({ p, side, i }: { p: PartResult; side: Side; i: number }) {
   const c = CHAMP_BY_ID[p.champId]
