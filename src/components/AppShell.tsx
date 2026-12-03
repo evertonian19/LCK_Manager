@@ -10,6 +10,7 @@ import { TeamBadge } from './Portraits'
 import '../styles/draft.css'
 import '../styles/lobby.css'
 import '../styles/soft.css'
+import '../styles/home.css'
 
 interface Item { id: Screen; label: string; icon: string }
 const GROUPS: { title?: string; items: Item[] }[] = [

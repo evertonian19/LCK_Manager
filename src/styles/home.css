@@ -1,0 +1,26 @@
+/* Home: larger type, higher contrast, a single clear hierarchy (summary strip -> next match -> two columns). */
+.home { --txt: #f4efe2; --sub: #cfc9b8; display: flex; flex-direction: column; gap: 24px; font-size: 15px; color: var(--txt); }
+.home .lol-card { padding: 20px; }
+.home .lol-row { padding: 11px 4px; font-size: 15px; }
+.home b { font-weight: 700; color: var(--txt); }
+.home-muted { font-size: 13px; color: var(--sub); }
+.home-role { width: 38px; font-size: 13px; font-weight: 600; color: var(--sub); }
+.home-ovr { min-width: 32px; text-align: right; font-size: 20px; font-weight: 800; color: #3ee0d1; }
+.home-stats { display: flex; flex-wrap: wrap; align-items: center; gap: 28px; padding: 16px 22px; border-radius: 16px; background: rgba(12, 20, 36, 0.8); box-shadow: 0 0 0 1px rgba(200, 170, 110, 0.22); }
+.home-stats > div { display: flex; flex-direction: column; gap: 3px; }
+.home-stats .grow { flex: 1; min-width: 160px; }
+.home-stats small { font-size: 13px; color: var(--sub); }
+.home-stats b { font-size: 26px; line-height: 1.1; font-weight: 800; }
+.home-stats em { margin: 0 2px; font-style: normal; font-size: 14px; font-weight: 600; color: var(--sub); }
+.home-form { display: flex; gap: 4px; }
+.home-form i { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 6px; font-style: normal; font-size: 12px; font-weight: 800; }
+.home-form i.w { background: rgba(62, 224, 209, 0.2); color: #3ee0d1; }
+.home-form i.l { background: rgba(255, 107, 115, 0.2); color: #ff8a91; }
+.home .lol-hero .meta { font-size: 14px; letter-spacing: 0.04em; color: var(--sub); }
+.home .lol-hero .side b { font-size: 20px; }
+.home-cta { display: flex; justify-content: center; align-items: center; gap: 12px; margin-top: 16px; }
+.home-cols { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+.home-col { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+.home .result-chip { font-size: 13px; font-weight: 800; }
+@media (max-width: 900px) { .home-cols { grid-template-columns: 1fr; } .home-stats { gap: 18px; } }
+.home .lol-card h2 { margin-bottom: 8px; font-size: 17px; font-weight: 800; letter-spacing: 0; text-transform: none; color: var(--txt); }
