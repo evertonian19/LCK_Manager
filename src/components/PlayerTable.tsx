@@ -1,6 +1,7 @@
 import { PLAYER_BY_ID, TEAM_BY_ID, proName } from '../data'
 import { ATTR_LABEL, playerTags, signature } from '../engine/playerInsight'
 import { condOf, readiness } from '../engine/condition'
+import { effectiveAttrs, effectiveOverall } from '../engine/development'
 import { useGame } from '../store/gameStore'
 import { CondMeter } from './Condition'
 import { DataTable, type Col } from './ui'
@@ -18,6 +19,8 @@ export function PlayerTable({ players, selected, onSelect, mode = 'attrs', showT
   players: Player[]; selected?: string | null; onSelect?: (p: Player) => void; mode?: 'attrs' | 'champs'; showTeam?: boolean
 }) {
   const condition = useGame((s) => s.condition)
+  const growth = useGame((s) => s.growth)
+  players = players.map((p) => (growth[p.id] ? { ...p, attrs: effectiveAttrs(p, growth), overall: effectiveOverall(p, growth) } : p))
   const cols: Col<Player>[] = [
     { key: 'role', label: '포지션', value: (p) => ROLE_ORDER.indexOf(p.role), render: (p) => ROLE_KO[p.role] },
     { key: 'name', label: '선수', value: (p) => p.ign, render: (p) => <span className="flex items-center gap-2"><PlayerAvatar playerId={p.id} size={28} /><b className="text-[#f0e6d2]">{showTeam ? proName(p) : p.ign}</b>{p.placeholder && <span className="text-[10px] text-amber-400">미정</span>}</span> },

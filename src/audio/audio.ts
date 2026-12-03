@@ -1,9 +1,9 @@
 // Audio manager. Plays optional real files from /audio/*.mp3 (user-supplied, gitignored);
 // when a file is missing it falls back to sounds synthesized with WebAudio so the game always has sound.
-export type SfxName = 'ban' | 'pick' | 'lock' | 'turn' | 'tick' | 'select'
+export type SfxName = 'ban' | 'pick' | 'lock' | 'turn' | 'tick' | 'select' | 'pickIn'
 const FILES: Record<'bgm' | SfxName, string> = {
   bgm: '/audio/champselect.mp3', ban: '/audio/ban.mp3', pick: '/audio/pick.mp3', lock: '/audio/lock.mp3',
-  turn: '/audio/turn.mp3', tick: '/audio/tick.mp3', select: '/audio/select.mp3',
+  turn: '/audio/turn.mp3', tick: '/audio/tick.mp3', select: '/audio/select.mp3', pickIn: '/audio/pickin.mp3',
 }
 const STORE = 'lck-manager-audio-v1'
 
@@ -160,6 +160,9 @@ class AudioManager {
         noise(0.35, 0.5, 3200, 2); tone('sawtooth', 900, 120, 0.4, 0.18); tone('square', 180, 50, 0.5, 0.2, 0.05); break
       case 'pick': // rising bell chord and a low thump
         tone('sine', 220, 40, 0.5, 0.35); tone('triangle', 523.25, 523.25, 0.9, 0.15, 0.03); tone('triangle', 659.25, 659.25, 0.9, 0.12, 0.08); tone('triangle', 783.99, 783.99, 1.1, 0.12, 0.13); break
+      case 'pickIn': // sweeping whoosh into a bright, resonant hit
+        noise(0.55, 0.32, 900, 0.8); tone('sawtooth', 140, 520, 0.5, 0.1); tone('sine', 110, 40, 0.7, 0.4, 0.38)
+        tone('triangle', 523.25, 523.25, 1.1, 0.14, 0.4); tone('triangle', 783.99, 783.99, 1.3, 0.13, 0.45); tone('sine', 1046.5, 1046.5, 1.4, 0.08, 0.5); break
       case 'lock': // short click then bright chime
         noise(0.05, 0.3, 4000, 1); tone('sine', 880, 880, 0.35, 0.18, 0.02); tone('sine', 1318.5, 1318.5, 0.6, 0.12, 0.06); break
       case 'turn': // your turn

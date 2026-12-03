@@ -5,19 +5,27 @@ import { Btn, Card } from '../components/ui'
 import { buildInbox } from '../engine/inbox'
 import { seriesScore, standings } from '../engine/league'
 import { TEAMS } from '../data'
-import { useGame } from '../store/gameStore'
+import { CoachCard } from '../components/CoachCard'
+import { CondMeter } from '../components/Condition'
+import { coachOf } from '../engine/coach'
+import { condOf } from '../engine/condition'
+import { effectiveOverall, potentialOf, stars } from '../engine/development'
+import { clubPlayers, useGame } from '../store/gameStore'
 import { MiniStandings } from './Standings'
 
 export function Dashboard() {
-  const { season, userTeam, go, inboxRead } = useGame()
+  const { season, userTeam, go, inboxRead, devLog, year, growth, condition, rookies } = useGame()
   const cont = useContinue()
   if (!season || !userTeam || !cont) return null
   const { act, run } = cont
   const team = TEAM_BY_ID[userTeam]
+  const coach = coachOf(userTeam)
+  const prospects = clubPlayers(userTeam, rookies).filter((p) => p.squad === 'academy').sort((a, b) => potentialOf(b, year) - potentialOf(a, year)).slice(0, 3)
+  const lastDev = devLog[devLog.length - 1]
   const rank = standings(season.regular, TEAMS.map((t) => t.id)).findIndex((r) => r.teamId === userTeam) + 1
   const mine = [...season.regular, ...season.playoffs].filter((s) => s.a === userTeam || s.b === userTeam)
   const upcoming = mine.filter((s) => !s.winner && s.a && s.b).slice(0, 4)
-  const msgs = buildInbox(season, userTeam).slice(0, 4)
+  const msgs = buildInbox(season, userTeam, devLog, year).slice(0, 4)
   const stageLabel = season.stage === 'regular' ? `정규시즌 ${Math.min(season.round, 18)}/18 라운드` : season.stage === 'playoffs' ? '플레이오프' : '시즌 종료'
   const prog = season.stage === 'regular' ? Math.min(season.round - 1, 18) / 18 : 1
   const hot = { ['--hero-a' as string]: team.color + '55', ['--hero-b' as string]: (act.opponent ? TEAM_BY_ID[act.opponent].color : '#be1e37') + '55' }
@@ -83,10 +91,25 @@ export function Dashboard() {
               {team.roster.map((id) => PLAYER_BY_ID[id]).map((p) => (
                 <li key={p.id} className="lol-row cursor-pointer text-sm" onClick={() => go('squad')}>
                   <span className="flex items-center gap-2"><PlayerAvatar playerId={p.id} size={30} /><span className="w-9 text-xs text-[#a09b8c]">{p.role}</span><b className="text-[#f0e6d2]">{p.ign}</b></span>
-                  <span className="font-bold text-[#0ac8b9]">{p.overall}</span>
+                  <span className="flex items-center gap-3"><CondMeter cond={condOf(condition, p.id)} /><span className="w-7 text-right font-bold text-[#0ac8b9]">{effectiveOverall(p, growth)}</span></span>
                 </li>
               ))}
             </ul>
+          </Card>
+        </div>
+        <div className="grid gap-5 lg:grid-cols-2">
+          {coach && <Card title="감독"><CoachCard coach={coach} /></Card>}
+          <Card title="육성 하이라이트">
+            <ul>
+              {prospects.map((p) => (
+                <li key={p.id} className="lol-row cursor-pointer text-sm" onClick={() => go('academy')}>
+                  <span className="flex items-center gap-2"><PlayerAvatar playerId={p.id} size={28} /><span className="w-9 text-xs text-[#a09b8c]">{p.role}</span><b className="text-[#f0e6d2]">{p.ign}</b></span>
+                  <span className="flex items-center gap-3"><span className="text-[#c8aa6e]">{'★'.repeat(Math.floor(stars(potentialOf(p, year))))}</span><span className="font-bold text-[#0ac8b9]">{effectiveOverall(p, growth)}</span></span>
+                </li>
+              ))}
+            </ul>
+            {lastDev && <p className="mt-2 text-xs text-[#a09b8c]">최근 훈련: {lastDev.lines.slice(0, 3).join(' · ')}</p>}
+            <div className="mt-2 text-right"><Btn kind="ghost" onClick={() => go('academy')}>육성 관리</Btn></div>
           </Card>
         </div>
         <div className="grid gap-5 lg:grid-cols-2">

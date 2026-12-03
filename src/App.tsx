@@ -1,4 +1,5 @@
 import { DraftScreen } from './screens/Draft'
+import { Academy } from './screens/Academy'
 import { Dashboard } from './screens/Dashboard'
 import { MatchScreen } from './screens/Match'
 import { MetaReport } from './screens/MetaReport'
@@ -45,6 +46,7 @@ function Screens({ screen, season, live, result }: { screen: string; season: unk
     case 'dashboard': return <Dashboard />
     case 'inbox': return <Inbox />
     case 'squad': case 'roster': return <Squad />
+    case 'academy': return <Academy />
     case 'opposition': return <Opposition />
     case 'fixtures': case 'schedule': return <Fixtures />
     case 'competition': case 'standings': return <StandingsScreen />

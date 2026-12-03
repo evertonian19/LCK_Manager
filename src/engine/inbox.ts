@@ -1,20 +1,23 @@
 import { CHAMP_BY_ID, TEAM_BY_ID, TEAMS } from '../data'
 import type { Season, Screen } from '../store/gameStore'
+import { coachOf } from './coach'
 import { playableNow, seriesScore, standings } from './league'
 
-export type MsgCat = 'result' | 'next' | 'patch' | 'league'
+export type MsgCat = 'result' | 'next' | 'patch' | 'league' | 'academy'
 export interface Message { id: string; time: number; cat: MsgCat; title: string; body: string[]; link?: { label: string; screen: Screen } }
-export const CAT_LABEL: Record<MsgCat, string> = { result: '경기 결과', next: '다음 상대', patch: '패치', league: '리그' }
+export const CAT_LABEL: Record<MsgCat, string> = { result: '경기 결과', next: '다음 상대', patch: '패치', league: '리그', academy: '육성' }
 
 const NOW = 100000
 const fmt = (s: number) => `${Math.floor(s / 60)}분`
 
 /** The inbox is derived from the season state, so it can never disagree with it. Newest first. */
-export function buildInbox(season: Season, userTeam: string): Message[] {
+export function buildInbox(season: Season, userTeam: string, devLog: { id: string; round: number; year: number; lines: string[] }[] = [], year = 0): Message[] {
   const team = TEAM_BY_ID[userTeam]
+  const hc = coachOf(userTeam)
   const out: Message[] = [{
     id: 'welcome', time: 0, cat: 'league', title: `${team.name} 감독 부임을 환영합니다`,
-    body: [`${season.regular.length ? '정규시즌 18라운드(더블 라운드로빈)' : ''} 후 상위 6팀이 플레이오프에 진출합니다.`, '밴픽은 피어리스 방식입니다. 오른쪽 위 "계속" 버튼으로 시즌을 진행하세요.'],
+    body: [`${season.regular.length ? '정규시즌 18라운드(더블 라운드로빈)' : ''} 후 상위 6팀이 플레이오프에 진출합니다.`, '밴픽은 피어리스 방식입니다. 오른쪽 위 "계속" 버튼으로 시즌을 진행하세요.',
+           ...(hc && !hc.placeholder ? [`${hc.ign} ${hc.title === 'Head Coach' ? '감독' : '감독 대행'}이 코치진을 이끕니다. 선수 육성은 "육성" 메뉴에서 훈련을 지정하세요.`] : ['감독이 아직 정해지지 않았습니다. 코치진은 능력치가 평범합니다.'])],
     link: { label: '선수단 보기', screen: 'squad' },
   }]
 
@@ -72,6 +75,9 @@ export function buildInbox(season: Season, userTeam: string): Message[] {
       body: [season.champion === userTeam ? '우승을 축하합니다!' : `${TEAM_BY_ID[season.champion].name}이(가) 시즌 우승을 차지했습니다.`],
       link: { label: '대회', screen: 'competition' },
     })
+  }
+  for (const d of devLog.filter((x) => x.year === year)) {
+    out.push({ id: d.id, time: d.round * 10 + 2, cat: 'academy', title: `훈련 리포트 — ${d.round > 18 ? '플레이오프' : `${d.round}라운드`}`, body: d.lines.slice(0, 8), link: { label: '육성 화면', screen: 'academy' } })
   }
   return out.sort((a, b) => b.time - a.time)
 }

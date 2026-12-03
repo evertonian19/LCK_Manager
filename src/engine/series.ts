@@ -2,6 +2,7 @@ import { PLAYERS } from '../data'
 import { aiChoose } from '../ai/draftAI'
 import { DRAFT_ORDER, applyAction, isDone, lockAfterGame, newDraft, slotPlayers, type DraftState } from './draft'
 import { applyGame, readinessMap, type CondMap } from './condition'
+import { coachEdge } from './coach'
 import { simulateMatch, type MatchResult, type MatchSetup, type PartResult } from './matchSim'
 import { Rng } from './rng'
 import type { Patch, Player, Side } from '../types'
@@ -30,7 +31,7 @@ export function aiDraftStep(d: DraftState, blueId: string, redId: string, patch:
   return applyAction(d, aiChoose({ d, side, patch, rng, mine, theirs }))
 }
 
-export interface SetupExtras { condition?: Record<string, number>; focus?: MatchSetup['focus'] }
+export interface SetupExtras { condition?: Record<string, number>; focus?: MatchSetup['focus']; growth?: MatchSetup['growth']; coachEdge?: MatchSetup['coachEdge'] }
 
 export function setupFromDraft(blueId: string, redId: string, d: DraftState, patch: Patch, seed: number, extras: SetupExtras = {}): MatchSetup {
   // slots in role order (TOP..SUP); who plays which champion comes from slotPlayers (optimal unless the user swapped)
@@ -38,7 +39,7 @@ export function setupFromDraft(blueId: string, redId: string, d: DraftState, pat
     const roster = rosterOf(t), who = slotPlayers(picks, roster, d.assign?.[side])
     return roster.map((p) => ({ playerId: p.id, champId: picks[who.indexOf(p)] }))
   }
-  return { blue: { teamId: blueId, slots: slots(blueId, 'blue', d.picks.blue) }, red: { teamId: redId, slots: slots(redId, 'red', d.picks.red) }, patch, seed, ...extras }
+  return { blue: { teamId: blueId, slots: slots(blueId, 'blue', d.picks.blue) }, red: { teamId: redId, slots: slots(redId, 'red', d.picks.red) }, patch, seed, coachEdge: { blue: coachEdge(blueId), red: coachEdge(redId) }, ...extras }
 }
 
 /** Fully automatic game (both drafts by AI). Used for matches the user does not play. */

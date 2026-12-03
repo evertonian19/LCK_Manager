@@ -9,30 +9,31 @@ import { AudioToggle } from './AudioToggle'
 import { TeamBadge } from './Portraits'
 import '../styles/draft.css'
 import '../styles/lobby.css'
+import '../styles/soft.css'
 
 interface Item { id: Screen; label: string; icon: string }
 const GROUPS: { title?: string; items: Item[] }[] = [
   { items: [{ id: 'dashboard', label: '홈', icon: '🏠' }, { id: 'inbox', label: '받은편지함', icon: '✉' }] },
-  { title: '팀', items: [{ id: 'squad', label: '선수단', icon: '👥' }, { id: 'opposition', label: '상대 분석', icon: '🎯' }, { id: 'fixtures', label: '일정', icon: '📅' }] },
+  { title: '팀', items: [{ id: 'squad', label: '선수단', icon: '👥' }, { id: 'academy', label: '육성', icon: '🌱' }, { id: 'opposition', label: '상대 분석', icon: '🎯' }, { id: 'fixtures', label: '일정', icon: '📅' }] },
   { title: '리그', items: [{ id: 'competition', label: '대회', icon: '🏆' }, { id: 'meta', label: '메타/패치', icon: '📊' }, { id: 'scouting', label: '스카우팅', icon: '🔭' }] },
 ]
 const TITLE: Partial<Record<Screen, string>> = Object.fromEntries(GROUPS.flatMap((g) => g.items.map((i) => [i.id, i.label])))
 
 /** The state of the big "continue" button, shared by the top bar and the home screen. */
 export function useContinue() {
-  const { season, userTeam, startNext, simulateRest, resetAll } = useGame()
+  const { season, userTeam, startNext, simulateRest, nextSeason } = useGame()
   if (!season || !userTeam) return null
   const act = nextAction(season, userTeam)
-  const run = () => { audio.sfx('lock'); if (act.kind === 'match') startNext(); else if (act.kind === 'sim') simulateRest(); else resetAll() }
+  const run = () => { audio.sfx('lock'); if (act.kind === 'match') startNext(); else if (act.kind === 'sim') simulateRest(); else nextSeason() }
   return { act, run }
 }
 
 /** Football-Manager-style frame: left sidebar, top bar with history + breadcrumb, and the always-visible continue button. */
 export function AppShell({ children, crumb }: { children: ReactNode; crumb?: string }) {
-  const { screen, season, userTeam, inboxRead, go, back, forward, history, fwd } = useGame()
+  const { screen, season, userTeam, inboxRead, devLog, year, go, back, forward, history, fwd } = useGame()
   const cont = useContinue()
   const team = userTeam ? TEAM_BY_ID[userTeam] : null
-  const unread = useMemo(() => (season && userTeam ? unreadCount(buildInbox(season, userTeam), inboxRead) : 0), [season, userTeam, inboxRead])
+  const unread = useMemo(() => (season && userTeam ? unreadCount(buildInbox(season, userTeam, devLog, year), inboxRead) : 0), [season, userTeam, inboxRead, devLog, year])
   const rows = useMemo(() => (season ? standings(season.regular, TEAMS.map((t) => t.id)) : []), [season])
   if (!season || !userTeam || !team || !cont) return <>{children}</>
   const rank = rows.findIndex((r) => r.teamId === userTeam) + 1

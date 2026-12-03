@@ -49,6 +49,25 @@ export interface Player {
   statsSeason: string | null
   /** Share (0-1) of the record's games played in Challengers; ratings are discounted by it. */
   clShare: number
+  /** Squad the player belongs to; absent = first team. */
+  squad?: 'main' | 'academy'
+  /** Ceiling (1-99) the player can grow to. Absent for first-team veterans (treated as current + small room). */
+  potential?: number
+  age?: number
+  /** 1-99 "기행": chance of an unusual but sensible item/spell choice. Derived from the ign when absent. */
+  eccentricity?: number
+  /** Generated prospect, not a real person. */
+  virtual?: boolean
+  realName?: string | null
+}
+
+export interface CoachAttrs { leadership: number; motivation: number; tactics: number; development: number; discipline: number }
+export interface Coach {
+  id: string; ign: string; team: string
+  realName?: string | null; birthYear?: number | null; nationality?: string | null
+  title: string; since: string | null; placeholder: boolean
+  /** Estimated from the staff's tenure history and the team's results; not an official figure. */
+  attrs: CoachAttrs
 }
 
 export interface Team { id: string; name: string; short: string; color: string; roster: string[] }

@@ -4,7 +4,6 @@ import { laneEdge, synergy } from '../ai/draftBrain'
 import { fillMissingPicks } from '../ai/draftAI'
 import { CHAMPIONS, CHAMP_BY_ID, TEAM_BY_ID, proName } from '../data'
 import { ChampIcon, TeamBadge, TierBadge } from '../components/Portraits'
-import { COMP_LABEL, analyzeComp } from '../engine/compAnalysis'
 import { DRAFT_ORDER, applyAction, currentStep, isDone, skipAction, slotPlayers, swapAction, unavailable, type DraftState } from '../engine/draft'
 import { readinessMap } from '../engine/condition'
 import { simulateMatch } from '../engine/matchSim'
@@ -14,7 +13,10 @@ import { Rng } from '../engine/rng'
 import { aiDraftStep, rosterOf, setupFromDraft } from '../engine/series'
 import { currentPatch, useGame } from '../store/gameStore'
 import type { Pos, Side } from '../types'
+import { DEFAULT_SPELLS, SPELLS, spellIcon } from '../engine/spells'
+import { Lineup } from './Lineup'
 import '../styles/draft.css'
+import '../styles/cs.css'
 
 const TABS: (Pos | 'ALL')[] = ['ALL', 'TOP', 'JGL', 'MID', 'ADC', 'SUP']
 const ROLE_KO: Record<Pos, string> = { TOP: '탑', JGL: '정글', MID: '미드', ADC: '원딜', SUP: '서폿' }
@@ -118,6 +120,7 @@ function PickColumn({ side, teamId, d, fx, active, preview, roster, canSwap, swa
                 <span className="text-[11px] text-[#a09b8c]">{isNext ? (showPreview ? `${champ!.name} 선택 중...` : '선택 중...') : '대기'}</span>
               )}
             </div>
+            {player && <div className="spells">{DEFAULT_SPELLS[player.role].map((sp) => <img key={sp} src={spellIcon(sp)} alt={SPELLS[sp].name} title={SPELLS[sp].name} />)}</div>}
             {canSwap && id && (
               <button className="swap-btn" title={swapFrom === null ? '챔피언 교체' : swapFrom === i ? '취소' : '여기와 교체'} aria-label="챔피언 교체" onClick={() => onSwap(i)}>⇄</button>
             )}
@@ -129,7 +132,7 @@ function PickColumn({ side, teamId, d, fx, active, preview, roster, canSwap, swa
 }
 
 export function DraftScreen() {
-  const { live, season, userTeam, condition, setDraft, finishDraft } = useGame()
+  const { live, season, userTeam, condition, growth, setDraft, finishDraft } = useGame()
   const [sel, setSel] = useState<string | null>(null)
   const [tab, setTab] = useState<Pos | 'ALL'>('ALL')
   const [q, setQ] = useState('')
@@ -165,7 +168,7 @@ export function DraftScreen() {
       if (gained) {
         const champId = s.kind === 'ban' ? bans[bans.length - 1] : picks[picks.length - 1]
         setFx({ key: d.step, kind: s.kind, side: s.side, slot: (s.kind === 'ban' ? bans.length : picks.length) - 1, champId })
-        audio.sfx(s.kind === 'ban' ? 'ban' : 'pick')
+        audio.sfx(s.kind === 'ban' ? 'ban' : 'pickIn')
       } else {
         setFx(null)
         if (s.side === userSide) setToast('시간 초과 — 선택하지 못하고 넘어갑니다')
@@ -236,11 +239,13 @@ export function DraftScreen() {
     setDraft(applyAction(d, sel))
   }
   const ready = done && d.picks.blue.length === 5 && d.picks.red.length === 5
-  const start = () => finishDraft(simulateMatch(setupFromDraft(live!.blue, live!.red, d, patch, live!.gameSeed, {
-    condition: readinessMap(condition, [live!.blue, live!.red]), focus: live!.focus,
-  })))
+  const build = (cond: typeof condition) => simulateMatch(setupFromDraft(live!.blue, live!.red, d, patch, live!.gameSeed, {
+    condition: readinessMap(cond, [live!.blue, live!.red]), focus: live!.focus, growth,
+  }))
+  // the line-up screen shows spells / quirks (they do not depend on condition); the real game uses the condition after the pre-match word
+  const preview = useMemo(() => (ready ? build(condition) : null), [ready]) // eslint-disable-line react-hooks/exhaustive-deps
+  const start = () => finishDraft(build(useGame.getState().condition))
   const best = sel ? mine.map((p) => ({ p, m: p.pool[sel] ?? 0 })).sort((a, b) => b.m - a.m)[0] : null
-  const comp = (side: Side) => analyzeComp(d.picks[side])
   const banPhase = step?.kind === 'ban'
   // pro-stat hints for the champion being considered: lane matchup vs the revealed enemy laner, duo synergy with allies
   const enemySide: Side = userSide === 'blue' ? 'red' : 'blue'
@@ -272,15 +277,22 @@ export function DraftScreen() {
   const R = 32, C = 2 * Math.PI * R
   const frac = Math.max(0, Math.min(1, left / DURATION))
 
+  if (ready && preview) {
+    const wins = (t: string) => live!.games.filter((g) => g.winner === t).length
+    return <div className="lol"><Lineup blueId={live!.blue} redId={live!.red} d={d} preview={preview} wins={[wins(live!.blue), wins(live!.red)]} patchId={patch.id} onStart={start} /></div>
+  }
+  const bgChamp = sel ?? (d.picks[userSide].length ? d.picks[userSide][d.picks[userSide].length - 1] : null)
+
   return (
-    <div className="lol">
+    <div className="lol cs">
+      <div className="cs-bg" style={bgChamp ? { backgroundImage: `url(${centeredArt(bgChamp)})` } : undefined} />
       {fx?.kind === 'pick' && <div key={`f${fx.key}`} className="fx-flash" />}
       {fx?.kind === 'ban' && (<><div key={`b${fx.key}`} className="fx-flash ban" /><BanReveal key={`r${fx.key}`} fx={fx} /></>)}
       {toast && <div className="toast">{toast}</div>}
 
-      <div className="mx-auto max-w-7xl px-4 py-3">
+      <div className="cs-wrap mx-auto max-w-[1500px] px-4 py-3">
         {/* top bar */}
-        <div className="lol-frame mb-3 flex items-center justify-between gap-3 px-4 py-2">
+        <div className="cs-top mb-3 flex items-center justify-between gap-3 px-4 py-2">
           <div className="flex items-center gap-3">
             <TeamBadge id={live!.blue} size={26} />
             <BanRow side="blue" d={d} fx={fx} active={!!step && step.side === 'blue' && banPhase} />
@@ -305,32 +317,17 @@ export function DraftScreen() {
           <PickColumn side="blue" teamId={live!.blue} d={d} fx={fx} active={!!step && step.side === 'blue' && !banPhase} preview={userSide === 'blue' && myTurn && !banPhase ? sel : null} roster={rosters.blue} canSwap={userSide === 'blue' && d.picks.blue.length >= 2} swapFrom={userSide === 'blue' ? swapFrom : null} swapped={userSide === 'blue' ? swapped : []} onSwap={onSwap} />
 
           <div className="min-w-0 flex-1">
-            {ready ? (
-              <div className="lol-frame p-5">
-                <h2 className="lol-title mb-3 text-center text-lg">밴픽 결과</h2>
-                <div className="grid gap-4 text-sm md:grid-cols-2">
-                  {(['blue', 'red'] as Side[]).map((s) => (
-                    <div key={s} className="space-y-1">
-                      <p className="font-bold text-[#c8aa6e]">{TEAM_BY_ID[s === 'blue' ? live!.blue : live!.red].name}</p>
-                      <div className="flex gap-1">{d.picks[s].map((id) => <ChampIcon key={id} id={id} size={40} />)}</div>
-                      <p>조합 성향: <b className="text-[#0ac8b9]">{COMP_LABEL[comp(s).type]}</b></p>
-                      <p className="text-xs text-[#a09b8c]">AP 비중 {Math.round(comp(s).ap * 100)}% · 초반 {comp(s).phase.early.toFixed(1)} · 중반 {comp(s).phase.mid.toFixed(1)} · 후반 {comp(s).phase.late.toFixed(1)}</p>
-                    </div>
-                  ))}
-                </div>
-                <div className="mt-5 text-center"><button className="lol-btn" onClick={start}>경기 시작</button></div>
-              </div>
-            ) : (
-              <div className="lol-frame p-3">
+            {(
+              <div className="cs-center p-3">
                 <div className="mb-2 flex flex-wrap items-center gap-2">
                   {TABS.map((t) => (
-                    <button key={t} onClick={() => { audio.sfx('select'); setTab(t) }} className={`border px-3 py-1 text-xs ${tab === t ? 'border-[#c8aa6e] bg-[#1e2328] text-[#f0e6d2]' : 'border-[#3c3c41] text-[#a09b8c] hover:border-[#785a28]'}`}>
+                    <button key={t} onClick={() => { audio.sfx('select'); setTab(t) }} className={`cs-tab ${tab === t ? 'on' : ''}`}>
                       {t === 'ALL' ? '전체' : ROLE_KO[t]}
                     </button>
                   ))}
-                  <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="챔피언 검색" className="ml-auto border border-[#3c3c41] bg-[#010a13] px-3 py-1 text-sm text-[#f0e6d2] outline-none focus:border-[#c8aa6e]" />
+                  <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="챔피언 검색" className="cs-search ml-auto" />
                 </div>
-                <div className="grid max-h-[52vh] grid-cols-[repeat(auto-fill,minmax(66px,1fr))] gap-1.5 overflow-y-auto p-1">
+                <div className="cs-grid grid max-h-[50vh] grid-cols-[repeat(auto-fill,minmax(70px,1fr))] gap-2 overflow-y-auto p-1">
                   {list.map((c) => {
                     const off = taken.has(c.id)
                     const mm = banPhase ? 0 : mine.reduce((m, p) => Math.max(m, p.pool[c.id] ?? 0), 0) // best mastery on my roster
@@ -345,7 +342,7 @@ export function DraftScreen() {
                     )
                   })}
                 </div>
-                <div className="mt-3 flex items-center justify-between gap-3 border-t border-[#3c3c41] pt-3">
+                <div className="cs-foot mt-3 flex flex-col items-center gap-3 pt-2">
                   <div className="flex min-w-0 items-center gap-3">
                     {sel ? (
                       <div className="sel-banner" style={{ backgroundImage: `url(${centeredArt(sel)}), url(${CHAMP_BY_ID[sel].splash})` }}>
@@ -359,7 +356,7 @@ export function DraftScreen() {
                       </div>
                     ) : <span className="text-sm text-[#a09b8c]">{myTurn ? '챔피언을 선택하세요' : '상대가 선택하는 중...'}</span>}
                   </div>
-                  <button className={`lol-btn ${banPhase ? 'ban' : ''} ${myTurn && sel ? 'ready' : ''} ${myTurn ? '' : 'waiting'}`} disabled={!sel || !myTurn} onClick={confirm}>
+                  <button className={`cs-lock ${banPhase ? 'ban' : ''} ${myTurn && sel ? 'ready' : ''} ${myTurn ? '' : 'waiting'}`} disabled={!sel || !myTurn} onClick={confirm}>
                     {!myTurn && <span className="dots" aria-hidden />}{confirmLabel}{myTurn && sel && !banPhase ? ' 🔒' : ''}
                   </button>
                 </div>

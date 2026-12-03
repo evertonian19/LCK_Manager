@@ -2,7 +2,9 @@ import championsJson from './champions.json'
 import teamsJson from './teams.json'
 import playersJson from './players.json'
 import patchesJson from './patches.json'
-import type { Champion, Player, Team, Patch } from '../types'
+import coachesJson from './coaches.json'
+import academyJson from './academy.json'
+import type { Champion, Coach, Player, Team, Patch } from '../types'
 
 export const DDRAGON_VERSION: string = championsJson.version
 export const CHAMPIONS = championsJson.champions as unknown as Champion[]
@@ -19,3 +21,10 @@ export const PROFILES = profilesJson as unknown as Record<string, PlayerProfileD
 
 /** Broadcast-style name: official team tag + IGN, e.g. "T1 Faker". */
 export const proName = (p: Pick<Player, 'team' | 'ign'>) => `${TEAM_BY_ID[p.team]?.short ?? p.team} ${p.ign}`
+
+export const COACHES = coachesJson as unknown as Coach[]
+export const COACH_BY_TEAM: Record<string, Coach> = Object.fromEntries(COACHES.map((c) => [c.team, c]))
+export const ACADEMY = academyJson as unknown as Player[]
+/** First team + academy prospects. */
+export const ALL_PLAYERS: Player[] = [...PLAYERS, ...ACADEMY]
+export const ANY_PLAYER_BY_ID: Record<string, Player> = Object.fromEntries(ALL_PLAYERS.map((p) => [p.id, p]))

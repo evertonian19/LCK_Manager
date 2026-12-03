@@ -1,0 +1,119 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { CHAMP_BY_ID, TEAM_BY_ID } from '../data'
+import { audio } from '../audio/audio'
+import { TeamBadge } from '../components/Portraits'
+import { coachOf } from '../engine/coach'
+import type { DraftState } from '../engine/draft'
+import type { MatchResult, PartResult } from '../engine/matchSim'
+import { Rng } from '../engine/rng'
+import { SPELLS, spellIcon, type SpellId } from '../engine/spells'
+import { PRE_TALKS, preTalk, type PreTalk, type TalkOutcome } from '../engine/teamTalk'
+import { useGame } from '../store/gameStore'
+import type { Side } from '../types'
+import '../styles/lineup.css'
+
+const art = (id: string) => `https://ddragon.leagueoflegends.com/cdn/img/champion/centered/${id}_0.jpg`
+const ROLE_ORDER = ['TOP', 'JGL', 'MID', 'ADC', 'SUP']
+const SECONDS = 25
+
+function Strip({ p, side, i }: { p: PartResult; side: Side; i: number }) {
+  const c = CHAMP_BY_ID[p.champId]
+  const sp = (p.spells ?? ['Flash', 'Ignite']) as SpellId[]
+  return (
+    <div className={`lu-strip ${side}`} style={{ animationDelay: `${0.15 + i * 0.12}s` }}>
+      <img className="lu-art" src={art(p.champId)} alt="" onError={(e) => { const im = e.currentTarget; if (im.src !== c.splash) im.src = c.splash }} />
+      <div className="lu-spells">{sp.map((s) => <img key={s} src={spellIcon(s)} alt={SPELLS[s].name} title={SPELLS[s].name} />)}</div>
+      <div className="lu-text">
+        <span className="lu-champ">{c.name}</span>
+        <b className="lu-player">{p.ign}</b>
+        {p.quirk && <span className="lu-quirk" title={p.quirk}>🤪 기행 · {p.quirk}</span>}
+      </div>
+    </div>
+  )
+}
+
+/** Broadcast-style line-up after the draft: five splash strips per side, spells, bans, and a rotating champion in the middle. */
+export function Lineup({ blueId, redId, d, preview, wins, patchId, onStart }: {
+  blueId: string; redId: string; d: DraftState; preview: MatchResult; wins: [number, number]; patchId: string; onStart: () => void
+}) {
+  const { userTeam, preTalk: applyPre, live } = useGame()
+  const [left, setLeft] = useState(SECONDS)
+  const [cur, setCur] = useState(0)
+  const [talk, setTalk] = useState<{ kind: PreTalk; o: TalkOutcome } | null>(null)
+  const started = useRef(false)
+  const parts = useMemo(() => {
+    const by = (s: Side) => preview.parts.filter((p) => p.side === s).sort((a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role))
+    return { blue: by('blue'), red: by('red') }
+  }, [preview])
+  const rotation = useMemo(() => ROLE_ORDER.flatMap((_, i) => [parts.blue[i], parts.red[i]]).filter(Boolean), [parts])
+  const go = () => { if (started.current) return; started.current = true; audio.sfx('lock'); onStart() }
+  useEffect(() => { audio.sfx('pickIn') }, [])
+  useEffect(() => {
+    const t = setInterval(() => setLeft((l) => l - 1), 1000)
+    return () => clearInterval(t)
+  }, [])
+  useEffect(() => { if (left <= 0) go() }, [left]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const t = setInterval(() => setCur((c) => (c + 1) % rotation.length), 3000); return () => clearInterval(t) }, [rotation.length])
+
+  const mine = userTeam === blueId || userTeam === redId
+  const doTalk = (kind: PreTalk) => {
+    if (talk || !mine) return
+    const mySide: Side = userTeam === blueId ? 'blue' : 'red'
+    const o = preTalk(parts[mySide].map((p) => ({ id: p.playerId, ign: p.ign })), kind, coachOf(userTeam), new Rng((live?.gameSeed ?? 1) + 99))
+    applyPre(o); setTalk({ kind, o }); audio.sfx('select')
+  }
+  const Team = ({ id, side }: { id: string; side: Side }) => (
+    <div className={`lu-team ${side}`} style={{ ['--tc' as string]: TEAM_BY_ID[id].color }}>
+      <TeamBadge id={id} size={44} />
+      <b>{TEAM_BY_ID[id].short}</b>
+      <span className="lu-wins">{wins[side === 'blue' ? 0 : 1]}</span>
+    </div>
+  )
+  const Bans = ({ side }: { side: Side }) => (
+    <div className={`lu-bans ${side}`}>
+      {d.bans[side].map((id, i) => <span key={i}>{id ? <img src={CHAMP_BY_ID[id].icon} alt={CHAMP_BY_ID[id].name} title={CHAMP_BY_ID[id].name} /> : null}</span>)}
+    </div>
+  )
+  const featured = rotation[cur]
+
+  return (
+    <div className="lu">
+      <div className="lu-top">
+        <Team id={blueId} side="blue" />
+        <div className="lu-clock"><b>:{String(Math.max(0, left)).padStart(2, '0')}</b><small>PATCH {patchId}</small></div>
+        <Team id={redId} side="red" />
+      </div>
+
+      <div className="lu-body">
+        <div className="lu-col">{parts.blue.map((p, i) => <Strip key={p.idx} p={p} side="blue" i={i} />)}</div>
+
+        <div className="lu-mid">
+          <h1>경기 준비</h1>
+          <div className="lu-stage">
+            {rotation.map((p, i) => (
+              <img key={p.idx} className={i === cur ? 'on' : ''} src={art(p.champId)} alt="" onError={(e) => { const im = e.currentTarget; const c = CHAMP_BY_ID[p.champId]; if (im.src !== c.splash) im.src = c.splash }} />
+            ))}
+            {featured && (
+              <div className={`lu-cap ${featured.side}`} key={featured.idx}>
+                <small>{CHAMP_BY_ID[featured.champId].name}</small>
+                <b>{featured.ign}</b>
+              </div>
+            )}
+          </div>
+          {mine && (
+            <div className="lu-talk">
+              <span>경기 전 한마디</span>
+              {PRE_TALKS.map((t) => <button key={t.id} title={t.desc} disabled={!!talk} className={talk?.kind === t.id ? 'on' : ''} onClick={() => doTalk(t.id)}>{t.label}</button>)}
+              {talk && <em>{talk.o.summary}</em>}
+            </div>
+          )}
+          <button className="lu-go" onClick={go}>경기 시작 ▶</button>
+        </div>
+
+        <div className="lu-col">{parts.red.map((p, i) => <Strip key={p.idx} p={p} side="red" i={i} />)}</div>
+      </div>
+
+      <div className="lu-foot"><Bans side="blue" /><Bans side="red" /></div>
+    </div>
+  )
+}

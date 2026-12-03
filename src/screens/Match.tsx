@@ -176,7 +176,7 @@ export function MatchScreen() {
         <Card title="이벤트 로그" className="mh-log">
           <ul className="space-y-1 text-xs">
             {feed.map((e, i) => (
-              <li key={i} className={`flex items-center gap-2 ${e.type === 'item' ? 'text-zinc-500' : e.big ? 'font-bold text-amber-300' : e.side === 'blue' ? 'text-sky-200' : 'text-red-200'}`}>
+              <li key={i} className={`flex items-center gap-2 ${e.type === 'item' ? 'text-zinc-500' : e.type === 'quirk' ? 'text-fuchsia-300' : e.big ? 'font-bold text-amber-300' : e.side === 'blue' ? 'text-sky-200' : 'text-red-200'}`}>
                 <span className="w-10 shrink-0 text-zinc-500">{fmtDur(e.t)}</span>
                 {e.killer !== undefined && <ChampIcon id={r.parts[e.killer].champId} size={16} />}<span>{e.text}</span>
               </li>

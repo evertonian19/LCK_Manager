@@ -1,4 +1,9 @@
-import { CHAMP_BY_ID, PROFILES, SEASON, TEAM_BY_ID, PLAYER_BY_ID } from '../data'
+import { CHAMP_BY_ID, PROFILES, SEASON, TEAM_BY_ID } from '../data'
+import { coachOf } from '../engine/coach'
+import { ageOf, effectiveAttrs, effectiveOverall, growthOf, potentialOf, stars, ATTR_KO } from '../engine/development'
+import { eccentricityOf } from '../engine/rookies'
+import { useGame } from '../store/gameStore'
+import { usePlayer } from '../store/usePlayer'
 import { playerTags, signature, statLines, ATTR_LABEL } from '../engine/playerInsight'
 import { useState } from 'react'
 import { ChampIcon, PlayerAvatar, TeamBadge } from './Portraits'
@@ -13,8 +18,10 @@ const Fact = ({ label, value }: { label: string; value: string | number | null |
 )
 
 export function PlayerProfile({ playerId, compact = false, onClose }: { playerId: string; compact?: boolean; onClose?: () => void }) {
-  const p = PLAYER_BY_ID[playerId]
-  if (!p) return null
+  const base = usePlayer(playerId)
+  const growth = useGame((s) => s.growth), year = useGame((s) => s.year), userTeam = useGame((s) => s.userTeam)
+  if (!base) return null
+  const p = { ...base, attrs: effectiveAttrs(base, growth), overall: effectiveOverall(base, growth) }
   const team = TEAM_BY_ID[p.team]
   const info = PROFILES[p.id] ?? PROFILES[p.ign] ?? {}
   const tags = playerTags(p)
@@ -22,7 +29,12 @@ export function PlayerProfile({ playerId, compact = false, onClose }: { playerId
   const lines = statLines(p)
   const season = p.statsSeason ? `20${p.statsSeason.slice(1) === '16' ? '26' : p.statsSeason.slice(1) === '15' ? '25' : '24'}` : null
   const pool = Object.entries(p.pool).sort((a, b) => (p.poolStats?.[b[0]]?.games ?? 0) - (p.poolStats?.[a[0]]?.games ?? 0) || b[1] - a[1])
-  const age = info.birthYear ? SEASON - info.birthYear : null
+  const age = base.age != null ? ageOf(base, year) : info.birthYear ? SEASON - info.birthYear + year : null
+  const mine = base.team === userTeam
+  const dev = coachOf(userTeam)?.attrs.development ?? 55
+  const pot = potentialOf(base, year), blur = mine && dev < 60 ? Math.round((60 - dev) / 6) : 0
+  const gains = Object.entries(growthOf(growth, base.id)).filter(([, v]) => v)
+  const ecc = eccentricityOf({ ign: base.ign, eccentricity: base.eccentricity, attrs: p.attrs })
 
   return (
     <div className="lol-frame relative p-4 text-[#f0e6d2]">
@@ -43,7 +55,7 @@ export function PlayerProfile({ playerId, compact = false, onClose }: { playerId
       </div>
 
       <div className="mt-3 grid grid-cols-3 gap-3 border-y border-[#3c3c41] py-2">
-        <Fact label="본명" value={info.realName} />
+        <Fact label="본명" value={info.realName ?? base.realName} />
         <Fact label="나이" value={age !== null ? `${age}세 (${info.birthYear}년생)` : null} />
         <Fact label="국적" value={info.nationality} />
       </div>
@@ -51,6 +63,15 @@ export function PlayerProfile({ playerId, compact = false, onClose }: { playerId
       <div className={`mt-3 grid gap-3 ${compact ? '' : 'md:grid-cols-2'}`}>
         <div>
           <AttrRadar attrs={p.attrs} height={compact ? 190 : 230} color={team.color} />
+          <div className="mb-2 flex items-center justify-between rounded-md bg-white/5 px-3 py-1.5 text-xs">
+            <span className="text-[#a09b8c]">잠재력</span>
+            <span className="font-bold text-[#c8aa6e]" title={blur ? '육성 능력치가 낮은 감독은 유망주의 잠재력을 정확히 보지 못합니다' : undefined}>
+              {'★'.repeat(Math.floor(stars(pot)))}{stars(pot) % 1 ? '½' : ''} <span className="font-normal text-[#a09b8c]">{blur ? `(${pot - blur}~${pot + blur})` : pot}</span>
+            </span>
+            <span className="text-[#a09b8c]">기행</span>
+            <span className="font-bold text-fuchsia-300">{ecc}</span>
+          </div>
+          {gains.length > 0 && <p className="mb-2 text-[11px] text-[#0ac8b9]">훈련 성과: {gains.map(([k, v]) => `${ATTR_KO[k as keyof PlayerAttrs]} ${(v as number) > 0 ? '+' : ''}${v}`).join(' · ')}</p>}
           <div className="grid grid-cols-2 gap-x-4 gap-y-1">
             {(Object.keys(ATTR_LABEL) as (keyof PlayerAttrs)[]).map((k) => (
               <div key={k} className="flex items-center gap-2 text-xs"><span className="w-12 text-[#a09b8c]">{ATTR_LABEL[k]}</span>

@@ -5,8 +5,8 @@ import { CAT_LABEL, buildInbox } from '../engine/inbox'
 import { useGame } from '../store/gameStore'
 
 export function Inbox() {
-  const { season, userTeam, inboxRead, markRead, go } = useGame()
-  const msgs = useMemo(() => (season && userTeam ? buildInbox(season, userTeam) : []), [season, userTeam])
+  const { season, userTeam, inboxRead, markRead, go, devLog, year } = useGame()
+  const msgs = useMemo(() => (season && userTeam ? buildInbox(season, userTeam, devLog, year) : []), [season, userTeam, devLog, year])
   const [sel, setSel] = useState<string | null>(msgs[0]?.id ?? null)
   const cur = msgs.find((m) => m.id === sel) ?? msgs[0]
   useEffect(() => { if (cur) markRead(cur.id) }, [cur?.id]) // eslint-disable-line react-hooks/exhaustive-deps

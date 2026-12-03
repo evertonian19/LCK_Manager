@@ -47,14 +47,22 @@ export async function runPipeline(players: PlayerRef[], sources: PhotoSource[], 
 export async function main(argv = process.argv.slice(2)) {
   const force = argv.includes('--force')
   const only = argv.find((a) => a.startsWith('--only='))?.slice(7).split(',').map((s) => s.trim().toLowerCase())
-  const players: { ign: string }[] = JSON.parse(readFileSync('src/data/players.json', 'utf8')).players
+  const players: { ign: string; realName?: string | null }[] = JSON.parse(readFileSync('src/data/players.json', 'utf8')).players
   const profiles: Record<string, { realName?: string | null }> = JSON.parse(readFileSync('src/data/profiles.json', 'utf8'))
   mkdirSync('public/photos', { recursive: true })
 
-  const todo: PlayerRef[] = players
+  // coaches and academy prospects (real people only) use the same pipeline and the same public/photos/<ign>.jpg convention
+  const extra: { ign: string; realName?: string | null }[] = []
+  for (const f of ['src/data/coaches.json', 'src/data/academy.json']) {
+    if (!existsSync(f)) continue
+    for (const e of JSON.parse(readFileSync(f, 'utf8')) as { ign: string; realName?: string | null; virtual?: boolean; placeholder?: boolean }[])
+      if (!e.virtual && !e.placeholder && e.ign !== '미정') extra.push({ ign: e.ign, realName: e.realName ?? null })
+  }
+  const seen = new Set(players.map((p) => p.ign))
+  const todo: PlayerRef[] = [...players, ...extra.filter((e) => !seen.has(e.ign) && seen.add(e.ign))]
     .filter((p) => !only || only.includes(p.ign.toLowerCase()))
     .filter((p) => force || !existsSync(`public/photos/${p.ign.toLowerCase()}.jpg`))
-    .map((p) => ({ ign: p.ign, realName: profiles[p.ign]?.realName ?? null }))
+    .map((p) => ({ ign: p.ign, realName: (p as { realName?: string | null }).realName ?? profiles[p.ign]?.realName ?? null }))
   if (!todo.length) { console.log('All photos already present. Use --force to refresh.'); return }
 
   const report = await runPipeline(todo, SOURCES, {

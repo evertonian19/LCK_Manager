@@ -1,10 +1,12 @@
 import { CHAMP_BY_ID, PLAYER_BY_ID, TEAM_BY_ID } from '../data'
-import type { Patch, Pos, Side } from '../types'
+import type { Patch, PlayerAttrs, Pos, Side } from '../types'
 import { ROLES } from '../types'
 import { laneEdge, synergy } from '../ai/draftBrain'
 import { analyzeComp, typeMatchup, type CompProfile } from './compAnalysis'
 import { BASE, CAMPS, CAMP_FIRST, CAMP_RESPAWN, LANES, OBJ_POS, lanePos, towerPos, type Lane, type XY } from './mapGeo'
-import { buildFor, isCore, itemName, purchases } from './items'
+import { altBuildFor, buildFor, isCore, itemName, purchases } from './items'
+import { eccentricityOf } from './rookies'
+import { DEFAULT_SPELLS, pickAltSpells, spellText, type SpellPair } from './spells'
 import { metaFit, tierPower } from './meta'
 import { Rng } from './rng'
 
@@ -19,9 +21,13 @@ export interface MatchSetup {
   condition?: Record<string, number>
   /** Locker-room instruction for the next game: lane = play for the lane matchup, objective = rotate for objectives. */
   focus?: Record<string, 'lane' | 'objective'>
+  /** Attribute gains from training (see development.ts), added to each player's base attributes. */
+  growth?: Record<string, Partial<PlayerAttrs>>
+  /** Coach tactics bonus per side (about -2%..+2% on macro play). */
+  coachEdge?: { blue: number; red: number }
 }
 
-export type EventType = 'kill' | 'fight' | 'dragon' | 'grubs' | 'herald' | 'baron' | 'elder' | 'tower' | 'inhib' | 'nexus' | 'steal' | 'item'
+export type EventType = 'kill' | 'fight' | 'dragon' | 'grubs' | 'herald' | 'baron' | 'elder' | 'tower' | 'inhib' | 'nexus' | 'steal' | 'item' | 'quirk'
 export interface GameEvent {
   t: number; type: EventType; side: Side; x: number; y: number; text: string
   killer?: number; victim?: number; assists?: number[]; lane?: Lane; big?: boolean
@@ -41,6 +47,9 @@ export interface Frame {
 export interface PartResult {
   idx: number; side: Side; role: Pos; playerId: string; ign: string; champId: string
   items?: number[]
+  spells?: [string, string]
+  /** Set when the player picked an unusual item path / summoner spells this game (기행). */
+  quirk?: string
   kills: number; deaths: number; assists: number; cs: number; gold: number; level: number
   dmgDealt: number; dmgTaken: number; vision: number; killParticipation: number; dmgShare: number; goldShare: number
   score: number
@@ -67,6 +76,7 @@ interface P {
   respawnAt: number; streak: number; pos: XY; home: Lane | 'JGL'
   csm: number                  // this player's creep score per minute over a whole game (role norm blended with his real record)
   build: number[]; items: number[]; bought: number; core: number; nextBack: number
+  spells: SpellPair; quirk: string | null
 }
 
 const DRAGON_TYPES = ['화염', '대지', '바다', '바람', '마법공학', '화학공학']
@@ -96,13 +106,14 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
     setup[side].slots.forEach((slot, i) => {
       const pl = PLAYER_BY_ID[slot.playerId]
       const ch = CHAMP_BY_ID[slot.champId]
-      const a = pl.attrs
+      const g = setup.growth?.[pl.id]
+      const a = g ? (Object.fromEntries((Object.keys(pl.attrs) as (keyof PlayerAttrs)[]).map((k) => [k, clamp(pl.attrs[k] + (g[k] ?? 0), 1, 99)])) as unknown as PlayerAttrs) : pl.attrs
       const mastery = pl.pool[slot.champId] ?? Math.max(25, pl.overall - 48)
       const posFit = ch.positions[0] === ROLES[i] ? 1 : ch.positions.includes(ROLES[i]) ? 0.96 : 0.9
       // real record on this champion: a proven pick gets up to +-4% (full weight from 10 games)
       const ps = pl.poolStats?.[slot.champId]
       const record = ps && ps.games >= 3 ? ((ps.wins / ps.games - 0.5) * 0.08 + clamp((ps.kda - 3) * 0.004, -0.015, 0.02)) * Math.min(1, ps.games / 10) : 0
-      const champFit = (0.84 + 0.16 * (mastery / 100)) * posFit * tierPower(patch, ch.id) * (1 + metaFit(patch, ch) * 0.05) * (1 + record)
+      let champFit = (0.84 + 0.16 * (mastery / 100)) * posFit * tierPower(patch, ch.id) * (1 + metaFit(patch, ch) * 0.05) * (1 + record)
       const sk = (v: number) => Math.exp((v - 78) / 95)
       // condition (0-100, 60 neutral): tired / low-morale players are weaker and less consistent
       const cond = setup.condition?.[pl.id] ?? 60
@@ -110,7 +121,17 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       const form = clamp(1 + rng.gauss() * sigma + (pl.form - 50) / 1000 + (cond - 60) / 600, 0.78, 1.22)
       const baseCsm = ROLE_CSM[ROLES[i]], st = pl.stats
       const csm = st && st.games >= 8 && st.csm > 0 ? clamp(0.7 * st.csm + 0.3 * baseCsm, baseCsm * 0.75, baseCsm * 1.25) : baseCsm
-      const build = buildFor(ch, ROLES[i])
+      let build = buildFor(ch, ROLES[i])
+      // 기행: eccentric players sometimes pick an unusual (but class-appropriate) item path or summoner spells.
+      // Own RNG stream so the main simulation sequence is unaffected.
+      let spells: SpellPair = DEFAULT_SPELLS[ROLES[i]], quirk: string | null = null
+      const qr = new Rng(setup.seed * 7919 + (side === 'blue' ? 0 : 5) + i * 131)
+      if (qr.chance(0.01 + (eccentricityOf({ ign: pl.ign, eccentricity: pl.eccentricity, attrs: a }) / 99) * 0.08)) {
+        if (ROLES[i] !== 'JGL' && qr.chance(0.5)) { spells = pickAltSpells(ROLES[i], qr); quirk = `소환사 주문 ${spellText(spells)}` }
+        else if (ROLES[i] === 'JGL' && qr.chance(0.35)) { spells = pickAltSpells('JGL', qr); quirk = `소환사 주문 ${spellText(spells)}` }
+        else { build = altBuildFor(ch, ROLES[i], qr.int(0, 5)); quirk = `비주류 아이템 빌드(${itemName(build[0])} 선택)` }
+        champFit *= 1 + qr.gauss() * 0.02 - 0.004
+      }
       const focus = setup.focus?.[pl.id]
       const phase = (k: 'early' | 'mid' | 'late') =>
         0.9 + 0.2 * ((k === 'early' ? ch.traits.early : k === 'late' ? ch.traits.scaling : (ch.traits.engage + ch.traits.objective + ch.traits.pick) / 3) / 10)
@@ -119,9 +140,9 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
         idx, side, role: ROLES[i], playerId: pl.id, ign: pl.ign, champId: ch.id, champName: ch.name,
         fightSkill: sk(a.teamfight * 0.45 + a.mechanics * 0.3 + a.mental * 0.25) * (focus === 'objective' ? 0.98 : 1),
         laneSkill: sk(a.laning * 0.5 + a.mechanics * 0.3 + a.mental * 0.2) * (focus === 'lane' ? 1.05 : focus === 'objective' ? 0.98 : 1),
-        macroSkill: sk(a.macro * 0.7 + a.mental * 0.3) * (focus === 'objective' ? 1.06 : 1),
+        macroSkill: sk(a.macro * 0.7 + a.mental * 0.3) * (focus === 'objective' ? 1.06 : 1) * (1 + (setup.coachEdge?.[side] ?? 0)),
         champFit, form, consistency: a.consistency, aggression: a.aggression, mental: a.mental, macro: a.macro,
-        csm, build, items: [], bought: 0, core: 0, nextBack: 270 + rng.range(0, 60),
+        csm, build, items: [], bought: 0, core: 0, nextBack: 270 + rng.range(0, 60), spells, quirk,
         laneEdge: laneEdge(ch.id, setup[side === 'blue' ? 'red' : 'blue'].slots[i].champId, ROLES[i]),
         early: phase('early'), mid: phase('mid'), late: phase('late'),
         dmgW: ROLE_DMG[ROLES[i]] * (0.85 + ch.traits.burst * 0.03 + ch.traits.scaling * 0.01), splitPush: ch.traits.splitPush,
@@ -169,6 +190,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
   const sideName = (s: Side) => (s === 'blue' ? '블루' : '레드')
   const teamName = (s: Side) => TEAM_BY_ID[setup[s].teamId]?.short ?? sideName(s)
   const push = (e: GameEvent) => events.push(e)
+  for (const p of parts) if (p.quirk) push({ t: 1, type: 'quirk', side: p.side, x: BASE[p.side][0], y: BASE[p.side][1], killer: p.idx, text: `🤪 기행! ${p.ign}, ${p.quirk}` })
 
   // team-wide buff multiplier (dragons, soul, baron, elder)
   const buff = (s: Side, now: number) => {
@@ -707,7 +729,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
   // ---- positions for a frame ----
   function placeFrame(now: number): XY[] {
     const out: XY[] = []
-    const recent = events.filter((e) => e.t >= now - 12 && e.t <= now + 2 && e.type !== 'tower' && e.type !== 'item')
+    const recent = events.filter((e) => e.t >= now - 12 && e.t <= now + 2 && e.type !== 'tower' && e.type !== 'item' && e.type !== 'quirk')
     const fightSite = recent.length ? ([recent[recent.length - 1].x, recent[recent.length - 1].y] as XY) : null
     for (const p of parts) {
       const isAlive = p.respawnAt <= now
@@ -788,7 +810,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
     const kda = (p.kills * 1.0 + p.assists * 0.6) / Math.max(1, p.deaths)
     const score = kda * 1.2 + kp * 3 + dmgShare * 6 + (winner === p.side ? 2.5 : 0) + p.vision * 0.01
     return {
-      idx: p.idx, side: p.side, role: p.role, playerId: p.playerId, ign: p.ign, champId: p.champId, items: [...p.items],
+      idx: p.idx, side: p.side, role: p.role, playerId: p.playerId, ign: p.ign, champId: p.champId, items: [...p.items], spells: [p.spells[0], p.spells[1]], quirk: p.quirk ?? undefined,
       kills: p.kills, deaths: p.deaths, assists: p.assists, cs: Math.round(p.cs), gold: Math.round(p.gold), level: level(p),
       dmgDealt: Math.round(p.dmgDealt), dmgTaken: Math.round(p.dmgTaken), vision: Math.round(p.vision),
       killParticipation: kp, dmgShare, goldShare: p.gold / tg[p.side], score,

@@ -1,5 +1,6 @@
 import { PLAYER_BY_ID } from '../data'
 import { condOf, type CondMap } from './condition'
+import type { Coach } from '../types'
 import type { PartResult } from './matchSim'
 import type { Rng } from './rng'
 
@@ -11,6 +12,9 @@ export interface TalkInput {
   won: boolean
   score: [number, number]      // series score after that game: [mine, theirs]
   bestOf: number
+  /** The manager. Leadership scales how far praise/encouragement goes, discipline cushions harsh words, motivation decides whether the words land at all. */
+  coach?: Coach
+  cond?: CondMap
 }
 export interface Reaction { playerId: string; ign: string; text: string; mood: 'up' | 'neutral' | 'down'; dMorale: number; dValue: number }
 export interface TalkOutcome { reactions: Reaction[]; focus: Record<string, 'lane' | 'objective'>; summary: string }
@@ -72,6 +76,16 @@ export function holdTalk(input: TalkInput, tone: Tone | null, pick: Pick | null,
       dM += ((mental - 70) / 100) * MENTAL_K[tone]
       if (matchPointAgainst && (tone === 'motivate' || tone === 'calm')) dM += 0.2
     }
+    let landed = true
+    if (input.coach && (tone || (pick && pick.playerId === p.playerId))) {
+      const { leadership, motivation, discipline } = input.coach.attrs
+      dM *= dM > 0 ? 0.7 + (leadership / 100) * 0.6 : 1.3 - (discipline / 100) * 0.6
+      const cv = input.cond ? condOf(input.cond, p.playerId).value : 60
+      if (cv < 35) dM += tone === 'calm' ? 0.3 : tone === 'criticize' ? -0.4 : 0
+      if (input.score[1] >= 2 && input.score[0] === 0 && tone === 'motivate') dM += 0.25 * (leadership / 100)
+      if (input.won && tone === 'praise' && perf !== 'good') dM -= 0.15
+      if (rng.chance(Math.max(0, 0.55 - motivation / 100) * 0.8)) { dM *= 0.3; landed = false }
+    }
     let line: string | null = null
     if (pick && pick.playerId === p.playerId) {
       if (pick.kind === 'praise') {
@@ -85,7 +99,7 @@ export function holdTalk(input: TalkInput, tone: Tone | null, pick: Pick | null,
     }
     const mood: Reaction['mood'] = dM >= 0.4 ? 'up' : dM <= -0.3 ? 'down' : 'neutral'
     if (pick && pick.playerId === p.playerId && mood !== 'neutral') line = rng.pick(PICK_LINES[pick.kind][mood])
-    reactions.push({ playerId: p.playerId, ign: p.ign, text: line ?? rng.pick(LINES[mood]), mood, dMorale: +dM.toFixed(2), dValue: dV })
+    reactions.push({ playerId: p.playerId, ign: p.ign, text: !landed ? '(감독님의 말이 와닿지 않는 눈치다)' : (line ?? rng.pick(LINES[mood])), mood, dMorale: +dM.toFixed(2), dValue: dV })
   }
   const avgM = reactions.reduce((a, r) => a + r.dMorale, 0) / Math.max(1, reactions.length)
   const summary = !tone && !pick ? '대화 없이 다음 세트를 준비한다.' : avgM >= 0.5 ? '선수들의 눈빛이 달라졌다. 분위기가 살아난다.' : avgM >= 0 ? '선수들은 담담하게 받아들였다.' : '라커룸 분위기가 무겁다. 말이 지나쳤을지도 모른다.'
@@ -100,4 +114,32 @@ export function applyTalk(map: CondMap, outcome: TalkOutcome): CondMap {
     next[r.playerId] = { value: Math.max(0, Math.min(100, c.value + r.dValue)), morale: Math.max(-3, Math.min(3, c.morale + r.dMorale)) }
   }
   return next
+}
+
+// ---- pre-match word (lineup screen) ----
+export type PreTalk = 'motivate' | 'calm' | 'joke'
+export const PRE_TALKS: { id: PreTalk; label: string; desc: string }[] = [
+  { id: 'motivate', label: '격려', desc: '자신감을 끌어올린다. 멘탈이 높은 선수에게 잘 먹힌다.' },
+  { id: 'calm', label: '침착', desc: '긴장을 풀고 컨디션을 조금 회복한다.' },
+  { id: 'joke', label: '농담', desc: '분위기를 푼다. 효과가 들쭉날쭉하다.' },
+]
+const PRE_LINES: Record<PreTalk, { up: string[]; down: string[] }> = {
+  motivate: { up: ['오늘 해봅시다!', '믿고 따라가겠습니다.'], down: ['…네. (조금 부담스러운 표정)'] },
+  calm: { up: ['숨 돌렸어요. 차분히 할게요.', '긴장이 좀 풀리네요.'], down: ['네, 알겠습니다.'] },
+  joke: { up: ['하하, 덕분에 긴장 풀렸어요.', '감독님 농담 오랜만에 웃기네요.'], down: ['…(썰렁한 분위기)', '네? 아… 네.'] },
+}
+/** A short word before the game: small morale change scaled by the coach's leadership; motivation decides whether it lands. */
+export function preTalk(players: { id: string; ign: string }[], kind: PreTalk, coach: Coach | undefined, rng: Rng): TalkOutcome {
+  const lead = (coach?.attrs.leadership ?? 60) / 100, mot = (coach?.attrs.motivation ?? 60) / 100
+  const reactions: Reaction[] = players.map((pl) => {
+    const mental = PLAYER_BY_ID[pl.id]?.attrs.mental ?? 65
+    let dM = kind === 'motivate' ? 0.35 + (mental - 65) / 120 : kind === 'calm' ? 0.2 : rng.range(-0.3, 0.6)
+    dM *= 0.7 + lead * 0.6
+    if (rng.chance(Math.max(0, 0.5 - mot) * 0.8)) dM *= 0.2
+    const dV = kind === 'calm' ? 3 : 0
+    const mood: Reaction['mood'] = dM >= 0.25 ? 'up' : dM <= -0.1 ? 'down' : 'neutral'
+    return { playerId: pl.id, ign: pl.ign, text: mood === 'neutral' ? '(고개를 끄덕인다)' : rng.pick(PRE_LINES[kind][mood]), mood, dMorale: +dM.toFixed(2), dValue: dV }
+  })
+  const avg = reactions.reduce((a, r) => a + r.dMorale, 0) / Math.max(1, reactions.length)
+  return { reactions, focus: {}, summary: avg >= 0.3 ? '선수들의 표정이 한결 밝아졌다.' : avg >= 0.1 ? '선수들은 차분히 받아들였다.' : '말이 크게 와닿지 않은 것 같다.' }
 }

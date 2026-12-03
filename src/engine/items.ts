@@ -76,16 +76,41 @@ const ENGAGE_SUP = [[3190, 3047, 3050, 3109, 3107, 3143]]
 const hash = (s: string) => [...s].reduce((a, c) => a + c.charCodeAt(0), 0)
 const pickVariant = (list: number[][], id: string) => list[hash(id) % list.length]
 
+// ---- off-meta builds: lower pick rate but seen in real pro games (sensible for the champion's class) ----
+const ALT: Record<string, number[][]> = {
+  MARKSMAN: [[6673, 3006, 3031, 3046, 3026, 3036], [3094, 3006, 6672, 3031, 3026, 3036], [6672, 3111, 3031, 3085, 3036, 3026]],
+  MAGE: [[3157, 3020, 6655, 3089, 3135, 3102], [4628, 3158, 4645, 3089, 3157, 3135], [6655, 3111, 3089, 3157, 3135, 3102]],
+  AP_ASSASSIN: [[3152, 3158, 4645, 3089, 3157, 3102], [3100, 3020, 3157, 3089, 4645, 3135]],
+  AD_ASSASSIN: [[6694, 3047, 3142, 6699, 3814, 3036], [3142, 3111, 6694, 3814, 6699, 3036]],
+  BRUISER: [[3053, 3111, 3078, 6333, 3156, 3026], [6631, 3047, 3071, 3053, 3156, 3026]],
+  AP_FIGHTER: [[3116, 3020, 6653, 3089, 3157, 3135]],
+  TANK: [[3075, 3047, 3084, 6665, 3143, 3083], [3110, 3111, 3084, 6665, 3065, 3083]],
+  ENCHANTER: [[3504, 3158, 6617, 3107, 3222, 6620], [6620, 3158, 3504, 6616, 3222, 3107]],
+  ENGAGE_SUP: [[3050, 3111, 3190, 3109, 3143, 3107]],
+}
+
+function classOf(ch: Champion, role: Pos): { main: number[][]; key: string } {
+  const first = ch.tags[0], ap = ch.dmg === 'AP'
+  const pick = (key: string, main: number[][]) => ({ key, main })
+  if (role === 'SUP') return first === 'Tank' || ch.tags.includes('Tank') ? pick('ENGAGE_SUP', ENGAGE_SUP) : pick('ENCHANTER', ENCHANTER)
+  if (first === 'Marksman') return ap ? pick('MAGE', MAGE) : pick('MARKSMAN', MARKSMAN)
+  if (first === 'Mage') return ap || ch.dmg === 'MIXED' ? pick('MAGE', MAGE) : pick('MARKSMAN', MARKSMAN)
+  if (first === 'Assassin') return ap ? pick('AP_ASSASSIN', AP_ASSASSIN) : pick('AD_ASSASSIN', AD_ASSASSIN)
+  if (first === 'Fighter') return ap ? pick('AP_FIGHTER', AP_FIGHTER) : pick('BRUISER', BRUISER)
+  if (first === 'Tank') return pick('TANK', TANK)
+  return role === 'ADC' ? pick('MARKSMAN', MARKSMAN) : pick('BRUISER', BRUISER)
+}
+
 /** Build path (purchase order) for a champion played in a role. */
 export function buildFor(ch: Champion, role: Pos): number[] {
-  const first = ch.tags[0], ap = ch.dmg === 'AP'
-  if (role === 'SUP') return pickVariant(first === 'Tank' || ch.tags.includes('Tank') ? ENGAGE_SUP : ENCHANTER, ch.id)
-  if (first === 'Marksman') return pickVariant(ap ? MAGE : MARKSMAN, ch.id)
-  if (first === 'Mage') return pickVariant(ap || ch.dmg === 'MIXED' ? MAGE : MARKSMAN, ch.id)
-  if (first === 'Assassin') return pickVariant(ap ? AP_ASSASSIN : AD_ASSASSIN, ch.id)
-  if (first === 'Fighter') return pickVariant(ap ? AP_FIGHTER : BRUISER, ch.id)
-  if (first === 'Tank') return pickVariant(TANK, ch.id)
-  return pickVariant(role === 'ADC' ? MARKSMAN : BRUISER, ch.id)
+  return pickVariant(classOf(ch, role).main, ch.id)
+}
+
+/** An unusual but sensible build for the same champion class (used by eccentric players). */
+export function altBuildFor(ch: Champion, role: Pos, pickIdx: number): number[] {
+  const c = classOf(ch, role)
+  const list = ALT[c.key]
+  return list[pickIdx % list.length]
 }
 
 export interface Purchase { owned: number[]; partial: number | null; spent: number }

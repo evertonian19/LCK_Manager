@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { CHAMP_BY_ID, PLAYER_BY_ID, TEAM_BY_ID } from '../data'
+import { CHAMP_BY_ID, TEAM_BY_ID } from '../data'
+import { usePlayer } from '../store/usePlayer'
 
 export function ChampIcon({ id, size = 40, dim = false, ring }: { id: string; size?: number; dim?: boolean; ring?: string }) {
   const c = CHAMP_BY_ID[id]
@@ -15,9 +16,9 @@ export function ChampIcon({ id, size = 40, dim = false, ring }: { id: string; si
 
 /** Player photo from public/photos/<ign>.jpg (downloaded locally by `npm run fetch-photos`), else a team-colored avatar. */
 export function PlayerAvatar({ playerId, size = 48 }: { playerId: string; size?: number }) {
-  const p = PLAYER_BY_ID[playerId]
+  const p = usePlayer(playerId)
   const [failed, setFailed] = useState(false)
-  const color = TEAM_BY_ID[p?.team]?.color ?? '#555'
+  const color = (p && TEAM_BY_ID[p.team]?.color) || '#555'
   if (!p) return null
   if (!failed)
     return (

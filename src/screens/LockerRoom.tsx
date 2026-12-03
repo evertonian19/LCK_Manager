@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { TEAM_BY_ID } from '../data'
+import { coachOf } from '../engine/coach'
 import { condOf } from '../engine/condition'
 import { Rng } from '../engine/rng'
 import { PICKS, TONES, holdTalk, type PickKind, type Tone, type TalkOutcome } from '../engine/teamTalk'
@@ -31,7 +32,7 @@ export function LockerRoom() {
   const reactionOf = (id: string) => outcome?.reactions.find((r) => r.playerId === id)
 
   const talk = () => {
-    const input = { parts, won, score: [mine, theirs] as [number, number], bestOf: series.bestOf }
+    const input = { parts, won, score: [mine, theirs] as [number, number], bestOf: series.bestOf, coach: coachOf(userTeam), cond: condition }
     const o = holdTalk(input, tone, target && kind ? { playerId: target, kind } : null, new Rng(live.gameSeed + 7))
     apply(o)
     setOutcome(o)
@@ -100,7 +101,7 @@ export function LockerRoom() {
             </div>
           </div>
           <div className="lr-actions">
-            <button className="lol-sbtn" onClick={() => { apply(holdTalk({ parts, won, score: [mine, theirs], bestOf: series.bestOf }, null, null, new Rng(live.gameSeed + 7))); leaveLocker() }}>대화 없이 진행</button>
+            <button className="lol-sbtn" onClick={() => { apply(holdTalk({ parts, won, score: [mine, theirs], bestOf: series.bestOf, coach: coachOf(userTeam), cond: condition }, null, null, new Rng(live.gameSeed + 7))); leaveLocker() }}>대화 없이 진행</button>
             <button className="lol-btn" disabled={nothingChosen} onClick={talk}>대화하기</button>
           </div>
         </div>
