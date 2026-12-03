@@ -11,6 +11,7 @@ import { Opposition } from './screens/Opposition'
 import { Scouting } from './screens/Scouting'
 import { Squad } from './screens/Squad'
 import { StandingsScreen } from './screens/Standings'
+import { CalendarScreen } from './screens/Calendar'
 import { TeamSelect } from './screens/TeamSelect'
 import { useGame } from './store/gameStore'
 import { useEffect } from 'react'
@@ -49,6 +50,7 @@ function Screens({ screen, season, live, result }: { screen: string; season: unk
     case 'academy': return <Academy />
     case 'opposition': return <Opposition />
     case 'fixtures': case 'schedule': return <Fixtures />
+    case 'calendar': return <CalendarScreen />
     case 'competition': case 'standings': return <StandingsScreen />
     case 'meta': return <MetaReport />
     case 'scouting': return <Scouting />

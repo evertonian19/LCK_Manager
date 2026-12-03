@@ -9,7 +9,7 @@ import { coachOf } from '../engine/coach'
 import { condOf } from '../engine/condition'
 import { effectiveOverall, potentialOf, stars } from '../engine/development'
 import { buildInbox } from '../engine/inbox'
-import { allSeries, eventProgress, isStove, leagueSeries } from '../engine/calendar'
+import { activeEvent, allSeries, eventProgress, groupTable, isStove, leagueSeries } from '../engine/calendar'
 import { seriesScore, standings } from '../engine/league'
 import { clubPlayers, useGame } from '../store/gameStore'
 
@@ -30,7 +30,12 @@ export function Dashboard() {
   const { act, run } = cont
   const team = TEAM_BY_ID[userTeam]
   const coach = coachOf(userTeam)
-  const table = standings(leagueSeries(season.cal), TEAMS.map((t) => t.id))
+  const act0 = activeEvent(season.cal)
+  const grp = act0.groups && act0.series.some((s) => s.group !== undefined && !s.winner) ? (act0.groups.findIndex((g) => g.includes(userTeam)) + 1 || 1) - 1 : -1
+  const table = grp >= 0
+    ? groupTable(act0.series.filter((s) => s.group === grp), act0.groups![grp])
+    : standings(leagueSeries(season.cal), TEAMS.map((t) => t.id))
+  const tableTitle = grp >= 0 ? `${act0.name} ${act0.groups!.length > 1 ? `${String.fromCharCode(65 + grp)}조` : '조별'}` : '정규시즌 순위'
   const rank = table.findIndex((r) => r.teamId === userTeam) + 1
   const rec = table[rank - 1]
   const all = allSeries(season.cal)
@@ -78,7 +83,7 @@ export function Dashboard() {
         )}
 
         <div className="hm-kpis">
-          <div><small>순위</small><b>{rank}<em>위</em></b></div>
+          <div><small>순위</small><b>{rank || "–"}<em>{rank ? "위" : ""}</em></b></div>
           <div><small>전적</small><b>{rec?.w ?? 0}<em>승</em> {rec?.l ?? 0}<em>패</em></b></div>
           <div><small>세트 득실</small><b className={(rec?.diff ?? 0) >= 0 ? 'up' : 'down'}>{(rec?.diff ?? 0) > 0 ? '+' : ''}{rec?.diff ?? 0}</b></div>
           <div><small>{stageLabel}</small><div className="bar"><i style={{ width: `${Math.round(prog * 100)}%` }} /></div><span className="pct">{Math.round(prog * 100)}%</span></div>
@@ -99,10 +104,10 @@ export function Dashboard() {
         </Panel>
 
         <div className="hm-grid">
-          <Panel title="순위" action={{ label: '대회', to: 'competition' }} className="tall">
+          <Panel title={tableTitle} action={{ label: '대회', to: 'competition' }} className="tall">
             <ol className="hm-table">
               {table.map((r, i) => (
-                <li key={r.teamId} className={`${r.teamId === userTeam ? 'me' : ''} ${i === 5 ? 'cut' : ''}`}>
+                <li key={r.teamId} className={`${r.teamId === userTeam ? 'me' : ''} ${grp < 0 && i === 5 ? 'cut' : ''}`}>
                   <span className="n">{i + 1}</span><TeamBadge id={r.teamId} size={22} /><span className="nm">{TEAM_BY_ID[r.teamId].name}</span>
                   <span className="rec">{r.w}-{r.l}</span><span className={`df ${r.diff >= 0 ? 'up' : 'down'}`}>{r.diff > 0 ? `+${r.diff}` : r.diff}</span>
                 </li>

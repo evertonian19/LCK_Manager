@@ -10,7 +10,7 @@ export const FOREIGN: Record<string, { id: string; name: string; short: string; 
   'Bilibili Gaming': { id: 'BLG', name: 'Bilibili Gaming', short: 'BLG', region: 'LPL', color: '#5ad1f0' },
   'JD Gaming': { id: 'JDG', name: 'JD Gaming', short: 'JDG', region: 'LPL', color: '#c8102e' },
   'Top Esports': { id: 'TES', name: 'Top Esports', short: 'TES', region: 'LPL', color: '#e60012' },
-  'Invictus Gaming': { id: 'IG', name: 'Invictus Gaming', short: 'IG', region: 'LPL', color: '#ffffff' },
+  'Invictus Gaming': { id: 'IG', name: 'Invictus Gaming', short: 'IG', region: 'LPL', color: '#4a5d7a' },
   "Anyone's Legend": { id: 'AL', name: "Anyone's Legend", short: 'AL', region: 'LPL', color: '#f4b400' },
   'G2 Esports': { id: 'G2', name: 'G2 Esports', short: 'G2', region: 'LEC', color: '#f0423c' },
   'Karmine Corp': { id: 'KC', name: 'Karmine Corp', short: 'KC', region: 'LEC', color: '#00a2ff' },

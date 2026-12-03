@@ -17,7 +17,7 @@ import '../styles/home.css'
 interface Item { id: Screen; label: string }
 const GROUPS: { title?: string; items: Item[] }[] = [
   { items: [{ id: 'dashboard', label: '홈' }, { id: 'inbox', label: '받은편지함' }] },
-  { title: '팀', items: [{ id: 'squad', label: '선수단' }, { id: 'academy', label: '육성' }, { id: 'opposition', label: '상대 분석' }, { id: 'fixtures', label: '일정' }] },
+  { title: '팀', items: [{ id: 'squad', label: '선수단' }, { id: 'academy', label: '육성' }, { id: 'opposition', label: '상대 분석' }, { id: 'fixtures', label: '일정' }, { id: 'calendar', label: '캘린더' }] },
   { title: '리그', items: [{ id: 'competition', label: '대회' }, { id: 'meta', label: '메타/패치' }, { id: 'scouting', label: '스카우팅' }] },
 ]
 const TITLE: Partial<Record<Screen, string>> = Object.fromEntries(GROUPS.flatMap((g) => g.items.map((i) => [i.id, i.label])))

@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { ACADEMY, PATCHES, PLAYERS, TEAMS } from '../data'
 import { loserOf, seriesScore, type Series } from '../engine/league'
-import { allSeries, isStove, lckChampion, newYear, playableToday, recordSeries, settle, worldsChampion, type YearState } from '../engine/calendar'
+import { allSeries, isStove, lckChampion, newYear, playableToday, recordSeries, settle, worldsChampion, type EventId, type YearState } from '../engine/calendar'
 import { lockAfterGame, newDraft, type DraftState } from '../engine/draft'
 import { generatePatch } from '../engine/meta'
 import type { MatchResult } from '../engine/matchSim'
@@ -16,10 +16,10 @@ import { hashStr, makeRookie, rookieRealName } from '../engine/rookies'
 import { ROLES, type Patch, type Player } from '../types'
 
 export type Screen = 'title' | 'dashboard' | 'draft' | 'match' | 'post' | 'locker' | 'inbox' | 'squad' | 'opposition' | 'fixtures' | 'competition' | 'meta' | 'scouting'
-  | 'academy'
+  | 'academy' | 'calendar'
   | 'standings' | 'roster' | 'schedule' // legacy ids (old saves / links) map to the new ones in go()
 /** Screens inside the management shell (the only ones the back/forward history tracks). */
-export const SHELL_SCREENS: Screen[] = ['dashboard', 'inbox', 'squad', 'academy', 'opposition', 'fixtures', 'competition', 'meta', 'scouting']
+export const SHELL_SCREENS: Screen[] = ['dashboard', 'inbox', 'squad', 'academy', 'opposition', 'fixtures', 'calendar', 'competition', 'meta', 'scouting']
 const ALIAS: Partial<Record<Screen, Screen>> = { standings: 'competition', roster: 'squad', schedule: 'fixtures' }
 export const PATCH_EVERY = 3 // matchdays
 
@@ -57,6 +57,9 @@ interface State {
   result: MatchResult | null // not persisted
   history: Screen[]; fwd: Screen[] // not persisted
   inboxRead: string[]
+  /** Competition shown on the competition screen (null = the running one); not persisted. */
+  viewEvent: EventId | null
+  setViewEvent: (e: EventId | null) => void
   go: (s: Screen) => void
   back: () => void
   forward: () => void
@@ -123,7 +126,8 @@ export function migrateSave(old: unknown, version: number): State {
 export const useGame = create<State>()(
   persist(
     (set, get) => ({
-      screen: 'title', userTeam: null, season: null, condition: {}, growth: {}, training: {}, rookies: [], year: 0, devLog: [], live: null, wrap: null, result: null, history: [], fwd: [], inboxRead: [],
+      screen: 'title', userTeam: null, season: null, condition: {}, growth: {}, training: {}, rookies: [], year: 0, devLog: [], live: null, wrap: null, result: null, history: [], fwd: [], inboxRead: [], viewEvent: null,
+      setViewEvent: (e) => set({ viewEvent: e }),
       go: (to) => set((st) => {
         const screen = ALIAS[to] ?? to
         if (screen === st.screen) return st
@@ -143,7 +147,7 @@ export const useGame = create<State>()(
       newGame: (teamId) => {
         const seed = newSeed()
         set({
-          userTeam: teamId, condition: {}, growth: {}, training: {}, rookies: [], year: 0, devLog: [], live: null, wrap: null, result: null, screen: 'dashboard', history: [], fwd: [], inboxRead: [],
+          userTeam: teamId, viewEvent: null, condition: {}, growth: {}, training: {}, rookies: [], year: 0, devLog: [], live: null, wrap: null, result: null, screen: 'dashboard', history: [], fwd: [], inboxRead: [],
           season: freshSeason(seed, 0, FIRST_CHAMPION),
         })
       },
@@ -160,7 +164,7 @@ export const useGame = create<State>()(
           return { ...r, realName: `${rookieRealName(hashStr(`rn:${t.id}:${year}`))}` }
         })
         set({
-          year, rookies: [...st.rookies, ...fresh], condition: {}, live: null, wrap: null, result: null, screen: 'dashboard', history: [], fwd: [], inboxRead: [],
+          year, viewEvent: null, rookies: [...st.rookies, ...fresh], condition: {}, live: null, wrap: null, result: null, screen: 'dashboard', history: [], fwd: [], inboxRead: [],
           season: freshSeason(seed, year, prev ?? FIRST_CHAMPION),
         })
       },
