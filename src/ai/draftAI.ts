@@ -1,6 +1,6 @@
 import { CHAMPIONS, CHAMP_BY_ID } from '../data'
 import { analyzeComp, typeMatchup } from '../engine/compAnalysis'
-import { currentStep, slotPlayers, unavailable, type DraftState, type StepKind } from '../engine/draft'
+import { currentStep, firstOf, slotPlayers, unavailable, type DraftState, type StepKind } from '../engine/draft'
 import { banRate, banRoleP, compNeeds, compZ, denyP, draftPlan, earlyShare, flex, lanePool, laneEdge, presence, roleProb, nextRoleProb, synergy, teamBan, teamFirst, teamLift, teamPick } from './draftBrain'
 import { TIER_SCORE, metaFit, tierOf } from '../engine/meta'
 import type { Rng } from '../engine/rng'
@@ -128,7 +128,7 @@ export function pickWithRole({ d, side, patch, rng, mine, theirs }: Omit<AiCtx, 
   const plan = draftPlan(myTeam, theirTeam, patch.id, d.locked, mine) // the comp type this team builds this game (drawn from its real mix)
   const slot = Math.min(9, d.picks.blue.length + d.picks.red.length) // B1 R1 R2 B2 B3 R3 R4 B4 B5 R5
   const takenRoles = mine.map((p) => p.role).filter((r) => !open.some((q) => q.role === r))
-  const roleP = nextRoleProb(side === 'blue', takenRoles, slot, plan, myTeam, open.map((p) => p.role)) // measured: the role real teams take next given what they already have
+  const roleP = nextRoleProb(side === firstOf(d), takenRoles, slot, plan, myTeam, open.map((p) => p.role)) // measured: the role real teams take next given what they already have
   // the role this pick goes to is drawn from the measured distribution (a draft is not decided by the argmax: real teams open ADC 13% of the time too)
   const target = (() => { let r = rng.next(); for (const [role, pr] of Object.entries(roleP)) { r -= pr; if (r <= 0) return role } return open[0]?.role })()
   const zBase = myPicks.length ? compZ(myPicks)[plan] : 0

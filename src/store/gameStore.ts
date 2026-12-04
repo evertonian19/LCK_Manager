@@ -8,6 +8,7 @@ import { generatePatch } from '../engine/meta'
 import type { MatchResult } from '../engine/matchSim'
 import { Rng, newSeed } from '../engine/rng'
 import { simulateAutoSeries, summarize, type GameSummary } from '../engine/series'
+import { aiSideChoice, firstGameSides, sidesAfterLoss, type SideChoice } from '../engine/sides'
 import { applyGame, restRound, type CondMap } from '../engine/condition'
 import { applyTalk, type TalkOutcome } from '../engine/teamTalk'
 import { coachOf } from '../engine/coach'
@@ -16,7 +17,7 @@ import { hashStr, makeRookie, rookieRealName } from '../engine/rookies'
 import { ROLES, type Patch, type Player, type Side } from '../types'
 import type { Concept, Style } from '../engine/tactics'
 
-export type Screen = 'title' | 'dashboard' | 'draft' | 'match' | 'post' | 'locker' | 'inbox' | 'squad' | 'opposition' | 'fixtures' | 'competition' | 'meta' | 'scouting'
+export type Screen = 'title' | 'dashboard' | 'draft' | 'sides' | 'match' | 'post' | 'locker' | 'inbox' | 'squad' | 'opposition' | 'fixtures' | 'competition' | 'meta' | 'scouting'
   | 'academy' | 'calendar'
   | 'standings' | 'roster' | 'schedule' // legacy ids (old saves / links) map to the new ones in go()
 /** Screens inside the management shell (the only ones the back/forward history tracks). */
@@ -36,6 +37,8 @@ const freshSeason = (seed: number, year: number, prevChampion: string | null): S
 export interface Live {
   seriesId: string; blue: string; red: string; locked: string[]; games: GameSummary[]
   draft: DraftState; gameSeed: number; patchId: string
+  /** The user's team lost the last game and must choose pick order and side for the next one (the sides screen). */
+  sideChoiceBy?: string
   /** Locker-room instructions for the coming game (player id -> focus). */
   focus?: Record<string, 'lane' | 'objective'>
   /** Play styles / team concept set on the line-up screen for the coming game (cleared after each game). */
@@ -79,6 +82,7 @@ interface State {
   holdTalk: (o: TalkOutcome) => void // locker room: apply the manager's talk to morale/condition and the next game's focus
   preTalk: (o: TalkOutcome) => void // lineup screen: a short word before the game (condition only)
   setTactics: (styles: Record<string, Style>, concept?: Partial<Record<Side, Concept>>) => void // lineup screen: the manager's play styles
+  chooseSides: (c: SideChoice) => void // sides screen -> draft
   leaveLocker: () => void      // locker room -> draft of the next game
   simulateRest: () => void     // when the user has no series: sim current round/playoff day
 }
@@ -189,10 +193,10 @@ export const useGame = create<State>()(
           return
         }
         const rng = new Rng(season.seed + mine.id.length + mine.round * 17 + season.day)
-        const blue = rng.chance(0.5) ? mine.a! : mine.b!
+        const sides = firstGameSides(mine.a!, mine.b!, rng) // 2026: the first-pick team often plays red
         set({
           season: { ...season, cal }, condition: cond, result: null, screen: 'draft',
-          live: { seriesId: mine.id, blue, red: blue === mine.a ? mine.b! : mine.a!, locked: [], games: [], draft: newDraft([]), gameSeed: newSeed(), patchId: patch.id },
+          live: { seriesId: mine.id, blue: sides.blue, red: sides.red, locked: [], games: [], draft: newDraft([], sides.first), gameSeed: newSeed(), patchId: patch.id },
         })
       },
 
@@ -209,12 +213,14 @@ export const useGame = create<State>()(
         // everyone who played is tired and the result moves morale
         const played = applyGame(get().condition, g.parts, g.winnerSide, g.duration / 60)
         if (!winner) {
-          // next game: loser picks blue; the manager talks to the team in the locker room first
-          const loser = g.winner === live.blue ? live.red : live.blue
+          // next game: the loser chooses pick order and side (the user on the sides screen after the locker room, an AI team like real losing teams did)
+          const loser = g.winner === live.blue ? live.red : live.blue, other = g.winner
           const locked = lockAfterGame(live.locked, g.picks.blue, g.picks.red)
+          const mineLost = loser === userTeam
+          const sides = sidesAfterLoss(loser, other, aiSideChoice(new Rng(live.gameSeed * 53 + games.length)))
           set({
             result: null, screen: 'locker', condition: played,
-            live: { ...live, games, locked, blue: loser, red: loser === live.blue ? live.red : live.blue, draft: newDraft(locked), gameSeed: newSeed(), focus: undefined, tactics: undefined, concept: undefined },
+            live: { ...live, games, locked, blue: sides.blue, red: sides.red, draft: newDraft(locked, sides.first), gameSeed: newSeed(), focus: undefined, tactics: undefined, concept: undefined, sideChoiceBy: mineLost ? loser : undefined },
           })
           return
         }
@@ -226,7 +232,14 @@ export const useGame = create<State>()(
       holdTalk: (o) => set((st) => ({ condition: applyTalk(st.condition, o), live: st.live ? { ...st.live, focus: o.focus } : st.live })),
       preTalk: (o) => set((st) => ({ condition: applyTalk(st.condition, o) })),
       setTactics: (styles, concept) => set((st) => ({ live: st.live ? { ...st.live, tactics: styles, concept } : st.live })),
-      leaveLocker: () => set((st) => (st.live ? { screen: 'draft' } : { screen: 'dashboard', wrap: null })),
+      leaveLocker: () => set((st) => (st.live ? { screen: st.live.sideChoiceBy ? 'sides' : 'draft' } : { screen: 'dashboard', wrap: null })),
+      chooseSides: (c) => set((st) => {
+        const live = st.live
+        if (!live?.sideChoiceBy) return st
+        const loser = live.sideChoiceBy, other = loser === live.blue ? live.red : live.blue
+        const sides = sidesAfterLoss(loser, other, c)
+        return { screen: 'draft', live: { ...live, blue: sides.blue, red: sides.red, draft: newDraft(live.locked, sides.first), sideChoiceBy: undefined } }
+      }),
 
       simulateRest: () => {
         const { season } = get()

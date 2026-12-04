@@ -5,7 +5,7 @@ import { laneEdge, synergy } from '../ai/draftBrain'
 import { fillMissingPicks } from '../ai/draftAI'
 import { CHAMPIONS, CHAMP_BY_ID, TEAM_BY_ID } from '../data'
 import { ChampIcon, TeamLogo, TierBadge } from '../components/Portraits'
-import { DRAFT_ORDER, applyAction, arrangeBest, currentStep, isDone, ownerPlayers, skipAction, slotPlayers, swapAction, unavailable, type DraftState } from '../engine/draft'
+import { orderOf, firstOf, applyAction, arrangeBest, currentStep, isDone, ownerPlayers, skipAction, slotPlayers, swapAction, unavailable, type DraftState } from '../engine/draft'
 import { readinessMap } from '../engine/condition'
 import { simulateMatch } from '../engine/matchSim'
 import { TIER_SCORE, tierOf } from '../engine/meta'
@@ -150,7 +150,7 @@ export function DraftScreen() {
   useEffect(() => {
     const p = prev.current
     if (d.step > p.step) {
-      const s = DRAFT_ORDER[p.step]
+      const s = orderOf(d)[p.step]
       const bans = d.bans[s.side], picks = d.picks[s.side]
       const gained = s.kind === 'ban' ? bans.length > p.bans[s.side].length && !!bans[bans.length - 1] : picks.length > p.picks[s.side].length
       if (gained) {
@@ -161,7 +161,7 @@ export function DraftScreen() {
         if (s.kind === 'ban') { audio.sfx(ally ? 'banAlly' : 'banEnemy'); audio.champ('ban', champId) }
         else {
           // the client's left side is your team: first pick / double pick / single pick; the enemy side has one sound
-          const before = DRAFT_ORDER.slice(0, p.step)
+          const before = orderOf(d).slice(0, p.step)
           const first = !before.some((x) => x.kind === 'pick')
           const dbl = before.length > 0 && before[before.length - 1].kind === 'pick' && before[before.length - 1].side === s.side
           audio.sfx(!ally ? 'pickRight' : first ? 'pickLeftFirst' : dbl ? 'pickLeftDouble' : 'pickLeft')
@@ -185,10 +185,10 @@ export function DraftScreen() {
   // music and phase sounds follow the client: planning track -> ban layers -> pick layers -> finalization
   const musicInit = useRef(false)
   useEffect(() => {
-    const before = DRAFT_ORDER.slice(0, d.step)
+    const before = orderOf(d).slice(0, d.step)
     const bansDone = before.filter((x) => x.kind === 'ban').length, picksDone = before.filter((x) => x.kind === 'pick').length
-    const cur = DRAFT_ORDER[d.step]
-    const prevKind = d.step > 0 ? DRAFT_ORDER[d.step - 1].kind : null
+    const cur = orderOf(d)[d.step]
+    const prevKind = d.step > 0 ? orderOf(d)[d.step - 1].kind : null
     if (!musicInit.current) { musicInit.current = true; audio.sfx('toBanTrans') }
     if (isDone(d)) { audio.sfx('toPickTrans'); audio.playFinalization(); return }
     if (cur.kind === 'ban') {
@@ -319,8 +319,8 @@ export function DraftScreen() {
   }
 
   // "블루 팀 픽 3": which side acts and which of its bans/picks this is
-  const stepNo = step ? DRAFT_ORDER.slice(0, d.step).filter((s) => s.side === step.side && s.kind === step.kind).length + 1 : 0
-  const stepLabel = finalizing ? '최종 확인' : done || !step ? '밴픽 완료' : `${step.side === 'blue' ? '블루' : '레드'} 팀 ${banPhase ? '밴' : '픽'} ${stepNo}`
+  const stepNo = step ? orderOf(d).slice(0, d.step).filter((s) => s.side === step.side && s.kind === step.kind).length + 1 : 0
+  const stepLabel = finalizing ? '최종 확인' : done || !step ? '밴픽 완료' : `${step.side === 'blue' ? '블루' : '레드'} 팀 ${banPhase ? '밴' : '픽'} ${stepNo}${step.side === firstOf(d) ? ' · 선픽 팀' : ''}`
   const caption = swapFrom !== null ? '교체할 챔피언을 선택하세요 (Esc: 취소)' : finalizing ? `${Math.ceil(finalLeft)}초 안에 선수와 챔피언을 서로 교체하세요 (⇄)` : done ? '경기 준비 완료'
     : myTurn ? (banPhase ? '밴할 챔피언을 선택하세요' : '챔피언을 선택하세요')
     : `${TEAM_BY_ID[step!.side === 'blue' ? live!.blue : live!.red].short}가 ${banPhase ? '밴' : '픽'}하는 중...`

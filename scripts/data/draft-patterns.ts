@@ -44,7 +44,7 @@ async function main() {
 
   // ---- clean drafts ----
   interface Team { id: string | null; won: boolean; picks: { c: string; role: string; slot: number }[]; bans: { c: string; slot: number }[] }
-  const clean: { teams: [Team, Team]; gid: string }[] = []
+  const clean: { teams: [Team, Team]; gid: string; sw: boolean; year: string; firstWon: boolean }[] = []
   for (const r of drafts) {
     const win = r.win === '1' ? 1 : r.win === '2' ? 2 : 0
     if (!win) continue
@@ -54,7 +54,7 @@ async function main() {
       bans: [1, 2, 3, 4, 5].map((k) => ({ c: ids[r[`Team${t}B${k}`]] ?? '', slot: BAN_SLOT[t as 1 | 2][k - 1] })).filter((b) => b.c),
     })) as [Team, Team]
     if (teams.some((t) => t.picks.some((p) => !p.c || !p.role)) || teams.some((t) => new Set(t.picks.map((p) => p.role)).size !== 5)) continue
-    clean.push({ teams, gid: r.gid })
+    clean.push({ teams, gid: r.gid, sw: r.sw === '1', year: /LCK\/2026/.test(r.op ?? '') ? '2026' : '2025', firstWon: win === 1 })
   }
   console.log('clean drafts', clean.length, 'of', drafts.length, '| ScoreboardGames', games.length)
 
@@ -147,6 +147,85 @@ async function main() {
     const v = (champEarly[p.c] ??= { n: 0, early: 0 }); v.n++; if (p.slot <= 2) v.early++
   }
 
+
+  // ---- series: fearless drift, side / first-pick selection, slot priorities, last pick, duos (all from the same rows) ----
+  const seriesOf = (gid: string) => gid.replace(/_\d+$/, ''), gameNo = (gid: string) => +(gid.match(/_(\d+)$/)?.[1] ?? 1)
+  const pickCount: Record<string, number> = {}
+  for (const d of clean) for (const t of d.teams) for (const p of t.picks) pickCount[p.c] = (pickCount[p.c] ?? 0) + 1
+  const rankOf = Object.fromEntries(Object.entries(pickCount).sort((a, b) => b[1] - a[1]).map(([c], i) => [c, i + 1]))
+  const top20 = new Set(Object.keys(rankOf).filter((c) => rankOf[c] <= 20))
+  const fearlessByGame = [1, 2, 3, 4, 5].map((n) => {
+    const ds = clean.filter((d) => gameNo(d.gid) === n)
+    const picks = ds.flatMap((d) => d.teams.flatMap((t) => t.picks))
+    const b1 = ROLES.map((r) => ds.filter((d) => d.teams[0].picks.find((p) => p.slot === 0)!.role === r).length / (ds.length || 1))
+    const bans1 = ROLES.map((r) => ds.filter((d) => { const b = d.teams[0].bans.find((x) => x.slot === 0); return b && mainRole(b.c) === r }).length / (ds.length || 1))
+    return { game: n, n: ds.length, top20Share: r3(picks.filter((p) => top20.has(p.c)).length / (picks.length || 1)), meanRank: r3(mean(picks.map((p) => rankOf[p.c] ?? 80))), b1Role: b1.map(r3), firstBanRole: bans1.map(r3) }
+  })
+  // map side and pick order: team1 = first-pick team; sw = the first-pick team played RED. blue side wins = sg Winner 1
+  const sideRows = clean.map((d) => ({ d, g: sg.get(d.gid) })).filter((x) => x.g)
+  const blueWon = (x: { d: (typeof clean)[number]; g?: Record<string, string> }) => x.g!.win === '1'
+  const bySide = (yr: string, n?: number) => {
+    const x = sideRows.filter((r) => r.d.year === yr && (n == null || gameNo(r.d.gid) === n))
+    return { n: x.length, firstPickRed: r3(x.filter((r) => r.d.sw).length / (x.length || 1)), firstPickWin: r3(x.filter((r) => r.d.firstWon).length / (x.length || 1)), blueWin: r3(x.filter(blueWon).length / (x.length || 1)) }
+  }
+  const sideSelection: Record<string, unknown> = {}
+  for (const yr of ['2025', '2026']) {
+    // what the loser of the previous game takes next (first pick or not, blue or red), and how often he then wins
+    const by = new Map<string, typeof sideRows>()
+    for (const r of sideRows) if (r.d.year === yr) { const a = by.get(seriesOf(r.d.gid)) ?? []; a.push(r); by.set(seriesOf(r.d.gid), a) }
+    const a = { n: 0, loserFirstPick: 0, loserBlue: 0, loserFirstPickRed: 0, loserFirstPickBlue: 0, loserSecondPickBlue: 0, loserSecondPickRed: 0, loserWins: 0 }
+    for (const gs of by.values()) {
+      gs.sort((x, y) => gameNo(x.d.gid) - gameNo(y.d.gid))
+      for (let i = 1; i < gs.length; i++) {
+        const prev = gs[i - 1], cur = gs[i]
+        const prevLoser = prev.d.teams.find((t) => !t.won)?.id
+        if (!prevLoser) continue
+        const ti = cur.d.teams.findIndex((t) => t.id === prevLoser)
+        if (ti < 0) continue
+        const first = ti === 0, blue = first ? !cur.d.sw : cur.d.sw
+        a.n++; if (first) a.loserFirstPick++; if (blue) a.loserBlue++
+        if (first && !blue) a.loserFirstPickRed++; if (first && blue) a.loserFirstPickBlue++
+        if (!first && blue) a.loserSecondPickBlue++; if (!first && !blue) a.loserSecondPickRed++
+        if (cur.d.teams[ti].won) a.loserWins++
+      }
+    }
+    const f = (v: number) => r3(v / (a.n || 1))
+    sideSelection[yr] = {
+      all: bySide(yr), byGame: [1, 2, 3, 4, 5].map((n) => ({ game: n, ...bySide(yr, n) })),
+      afterLoss: { n: a.n, firstPick: f(a.loserFirstPick), blue: f(a.loserBlue), firstPickRed: f(a.loserFirstPickRed), firstPickBlue: f(a.loserFirstPickBlue), secondPickBlue: f(a.loserSecondPickBlue), secondPickRed: f(a.loserSecondPickRed), winsNext: f(a.loserWins) },
+    }
+  }
+  // champion share per pick slot and ban slot, with the win rate of the slot's champion (top 14)
+  const slotChamp = (kind: 'pick' | 'ban') => Array.from({ length: 10 }, (_, slot) => {
+    const m: Record<string, { n: number; w: number }> = {}
+    let total = 0
+    for (const d of clean) for (const t of d.teams) {
+      const xs = kind === 'pick' ? t.picks.filter((p) => p.slot === slot) : t.bans.filter((b) => b.slot === slot)
+      for (const x of xs) { const e = (m[x.c] ??= { n: 0, w: 0 }); e.n++; if (t.won) e.w++; total++ }
+    }
+    return Object.entries(m).sort((a, b) => b[1].n - a[1].n).slice(0, 14).map(([c, e]) => ({ c, share: r3(e.n / (total || 1)), n: e.n, win: r3(e.w / e.n) }))
+  })
+  // last pick (R5) role and win rate; value of picking a role later than the opponent (the counter-pick)
+  const r5 = ROLES.map((role) => { const x = clean.filter((d) => d.teams[1].picks.find((p) => p.slot === 9)!.role === role); return { role, share: r3(x.length / clean.length), n: x.length, win: r3(x.filter((d) => d.teams[1].won).length / (x.length || 1)) } })
+  const counterValue = ROLES.map((role) => {
+    let n = 0, laterWins = 0
+    for (const d of clean) {
+      const a = d.teams[0].picks.find((p) => p.role === role)!, b = d.teams[1].picks.find((p) => p.role === role)!
+      if (a.slot === b.slot) continue
+      n++; const later = a.slot > b.slot ? d.teams[0] : d.teams[1]; if (later.won) laterWins++
+    }
+    return { role, n, laterWin: r3(laterWins / (n || 1)) }
+  })
+  // duo champion pairs taken together (R1+R2, B2+B3), n >= 8
+  const duo = (sa: number, sb: number, ti: number) => {
+    const m: Record<string, { n: number; w: number }> = {}
+    for (const d of clean) { const t = d.teams[ti], a = t.picks.find((p) => p.slot === sa)!.c, b = t.picks.find((p) => p.slot === sb)!.c; const k = [a, b].sort().join('+'); const e = (m[k] ??= { n: 0, w: 0 }); e.n++; if (t.won) e.w++ }
+    return Object.entries(m).filter(([, e]) => e.n >= 8).sort((a, b) => b[1].n - a[1].n).slice(0, 40).map(([k, e]) => ({ pair: k, n: e.n, share: r3(e.n / clean.length), win: r3(e.w / e.n) }))
+  }
+  const duoPairs = { r1r2: duo(1, 2, 1), b2b3: duo(3, 4, 0) }
+  // how often the team that answers B1 takes the same role with R1/R2
+  const answerSame = r3(clean.filter((d) => { const b1 = d.teams[0].picks.find((p) => p.slot === 0)!.role; return d.teams[1].picks.some((p) => p.slot <= 2 && p.role === b1) }).length / clean.length)
+
   // ---- game length ----
   const joined = clean.map((d) => ({ d, g: sg.get(d.gid) })).filter((x) => x.g && +x.g.min > 10)
   console.log('drafts joined to a game', joined.length)
@@ -178,6 +257,7 @@ async function main() {
     banRole: { bySlot: norm(banRole), secondRotationEnemyOpen: r3(open.hit / open.n), secondRotationDenial: r3(open.denial / open.n), rateWhenOpen: { free: whenOpen.free.map((w) => r3(w.ban / Math.max(1, w.opp))), filled: whenOpen.filled.map((w) => r3(w.ban / Math.max(1, w.opp))) } },
     champEarly: Object.fromEntries(Object.entries(champEarly).filter(([, v]) => v.n >= 5).map(([k, v]) => [k, r3(v.early / v.n)])),
     compNorm, length,
+    fearlessByGame, sideSelection, slotChamp: { pick: slotChamp('pick'), ban: slotChamp('ban') }, r5, counterValue, duoPairs, answerSameRole: answerSame,
   }
   writeFileSync('src/data/draftPatterns.json', JSON.stringify(out))
 
@@ -188,6 +268,10 @@ async function main() {
   console.log('second rotation bans on enemy-open roles', out.banRole.secondRotationEnemyOpen, 'denial', out.banRole.secondRotationDenial, 'rate when open', JSON.stringify(out.banRole.rateWhenOpen))
   console.log('length', JSON.stringify({ ...length, byLead: undefined, byLength: undefined }))
   console.log('by lead', JSON.stringify(length.byLead))
+  console.log('fearless by game', JSON.stringify(fearlessByGame))
+  console.log('side selection', JSON.stringify(sideSelection))
+  console.log('r5', JSON.stringify(r5), 'counter', JSON.stringify(counterValue), 'answer same role as B1', answerSame)
+  console.log('duo r1r2 top', JSON.stringify(duoPairs.r1r2.slice(0, 4)))
 }
 function corr(a: number[], b: number[]) {
   const ma = mean(a), mb = mean(b)

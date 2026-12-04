@@ -7,6 +7,7 @@ import { PostMatch } from './screens/PostMatch'
 import { Fixtures } from './screens/Fixtures'
 import { Inbox } from './screens/Inbox'
 import { LockerRoom } from './screens/LockerRoom'
+import { SideChoiceScreen } from './screens/SideChoice'
 import { Opposition } from './screens/Opposition'
 import { Scouting } from './screens/Scouting'
 import { Squad } from './screens/Squad'
@@ -42,6 +43,7 @@ function Screens({ screen, season, live, result }: { screen: string; season: unk
   if (screen !== 'title' && !season) return <TeamSelect />
   if (screen === 'draft' && live) return <DraftScreen />
   if (screen === 'locker' && live) return <LockerRoom />
+  if (screen === 'sides' && live) return <SideChoiceScreen />
   if (screen === 'match' && result) return <MatchScreen />
   if (screen === 'post' && result) return <PostMatch />
   switch (screen) {

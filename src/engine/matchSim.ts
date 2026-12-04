@@ -115,6 +115,7 @@ export { fmt as formatTime }
 * gold lead is and how the lead relates to game length. Nothing here is a game-length timer; length comes out of the state (lead, structures, buffs, death timers).
 */
 const TEMPO = {
+  blueSide: 0.06, // blue-side fight strength edge, tuned so equal teams win 55% on blue (real LCK: 53.6% of 1056 games in 2025-26, 56.5% of the 501 in 2026)
   lateAt: 29, // minute at which a base attempt is neither early nor late
   goldK: 1.5, // gold lead -> fight strength (a player at +20% gold fights 30% stronger): leads carry, games snowball
   slope: 1.7, // fight win logit slope on the strength ratio
@@ -266,7 +267,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
 
   // team-wide buff multiplier (dragons, soul, baron, elder)
   const buff = (s: Side, now: number) => {
-    let m = 1 + 0.012 * cnt.dragons[s] + (soulSide === s ? 0.03 : 0)
+    let m = 1 + (s === 'blue' ? TEMPO.blueSide : 0) + 0.012 * cnt.dragons[s] + (soulSide === s ? 0.03 : 0)
     if (baronBuff?.side === s && now < baronBuff.until) m += 0.05
     if (elderBuff?.side === s && now < elderBuff.until) m += 0.09
     return m

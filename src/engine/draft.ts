@@ -13,7 +13,15 @@ export const DRAFT_ORDER: DraftStep[] = [
   ...(['red', 'blue', 'blue', 'red'] as Side[]).map((side) => ({ side, kind: 'pick' as const })),
 ]
 
+/** Pick order for a game: `first` is the MAP side of the team that picks first (2026 LCK: the first-pick team often plays red). Sides in a state are always map sides. */
+export const orderFor = (first: Side): DraftStep[] => (first === 'blue' ? DRAFT_ORDER : DRAFT_ORDER.map((st) => ({ ...st, side: st.side === 'blue' ? 'red' as Side : 'blue' as Side })))
+const RED_FIRST = orderFor('red')
+export const orderOf = (d: { first?: Side }): DraftStep[] => (d.first === 'red' ? RED_FIRST : DRAFT_ORDER)
+export const firstOf = (d: { first?: Side }): Side => d.first ?? 'blue'
+
 export interface DraftState {
+  /** Map side of the team that picks first (absent = blue). */
+  first?: Side
   step: number
   bans: Record<Side, string[]>
   picks: Record<Side, string[]>
@@ -29,13 +37,13 @@ export interface DraftState {
   final?: boolean
 }
 
-export const newDraft = (locked: string[] = []): DraftState => ({
-  step: 0, bans: { blue: [], red: [] }, picks: { blue: [], red: [] }, locked: [...locked],
+export const newDraft = (locked: string[] = [], first: Side = 'blue'): DraftState => ({
+  first, step: 0, bans: { blue: [], red: [] }, picks: { blue: [], red: [] }, locked: [...locked],
   skips: { blue: 0, red: 0 }, autoFilled: { blue: [], red: [] },
 })
 
 export const isDone = (d: DraftState) => d.step >= DRAFT_ORDER.length
-export const currentStep = (d: DraftState): DraftStep | null => (isDone(d) ? null : DRAFT_ORDER[d.step])
+export const currentStep = (d: DraftState): DraftStep | null => (isDone(d) ? null : orderOf(d)[d.step])
 
 export function unavailable(d: DraftState): Set<string> {
   return new Set([...d.locked, ...d.bans.blue, ...d.bans.red, ...d.picks.blue, ...d.picks.red].filter(Boolean))
@@ -51,7 +59,7 @@ export function applyAction(d: DraftState, champId: string): DraftState {
   if (!step) throw new Error('draft finished')
   if (!canSelect(d, champId)) throw new Error(`illegal champion: ${champId}`)
   const next: DraftState = {
-    step: d.step + 1, locked: d.locked, skips: { ...d.skips }, autoFilled: d.autoFilled, assign: d.assign,
+    first: d.first, step: d.step + 1, locked: d.locked, skips: { ...d.skips }, autoFilled: d.autoFilled, assign: d.assign,
     bans: { blue: [...d.bans.blue], red: [...d.bans.red] },
     picks: { blue: [...d.picks.blue], red: [...d.picks.red] },
   }
@@ -64,7 +72,7 @@ export function skipAction(d: DraftState): DraftState {
   const step = currentStep(d)
   if (!step) throw new Error('draft finished')
   const next: DraftState = {
-    step: d.step + 1, locked: d.locked, skips: { ...d.skips }, autoFilled: d.autoFilled, assign: d.assign,
+    first: d.first, step: d.step + 1, locked: d.locked, skips: { ...d.skips }, autoFilled: d.autoFilled, assign: d.assign,
     bans: { blue: [...d.bans.blue], red: [...d.bans.red] },
     picks: { blue: [...d.picks.blue], red: [...d.picks.red] },
   }
