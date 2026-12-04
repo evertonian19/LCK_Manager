@@ -295,7 +295,7 @@ export function DraftScreen() {
   }
   const ready = full && !!d.final
   const build = (cond: typeof condition) => simulateMatch(setupFromDraft(live!.blue, live!.red, d, patch, live!.gameSeed, {
-    condition: readinessMap(cond, [live!.blue, live!.red]), focus: live!.focus, growth,
+    condition: readinessMap(cond, [live!.blue, live!.red]), focus: live!.focus, tactics: useGame.getState().live?.tactics, concept: useGame.getState().live?.concept, growth,
   }))
   // the line-up screen shows spells / quirks (they do not depend on condition); the real game uses the condition after the pre-match word
   const preview = useMemo(() => (ready ? build(condition) : null), [ready]) // eslint-disable-line react-hooks/exhaustive-deps

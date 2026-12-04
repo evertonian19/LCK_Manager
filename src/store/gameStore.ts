@@ -13,7 +13,8 @@ import { applyTalk, type TalkOutcome } from '../engine/teamTalk'
 import { coachOf } from '../engine/coach'
 import { developRound, type Growth, type TrainFocus } from '../engine/development'
 import { hashStr, makeRookie, rookieRealName } from '../engine/rookies'
-import { ROLES, type Patch, type Player } from '../types'
+import { ROLES, type Patch, type Player, type Side } from '../types'
+import type { Concept, Style } from '../engine/tactics'
 
 export type Screen = 'title' | 'dashboard' | 'draft' | 'match' | 'post' | 'locker' | 'inbox' | 'squad' | 'opposition' | 'fixtures' | 'competition' | 'meta' | 'scouting'
   | 'academy' | 'calendar'
@@ -37,6 +38,9 @@ export interface Live {
   draft: DraftState; gameSeed: number; patchId: string
   /** Locker-room instructions for the coming game (player id -> focus). */
   focus?: Record<string, 'lane' | 'objective'>
+  /** Play styles / team concept set on the line-up screen for the coming game (cleared after each game). */
+  tactics?: Record<string, Style>
+  concept?: Partial<Record<Side, Concept>>
 }
 
 /** The game that just ended a series: the locker room still opens for it (after-match talk), then the dashboard follows. */
@@ -74,6 +78,7 @@ interface State {
   finishGame: () => void       // post-game: either the locker room before the next game or close the series
   holdTalk: (o: TalkOutcome) => void // locker room: apply the manager's talk to morale/condition and the next game's focus
   preTalk: (o: TalkOutcome) => void // lineup screen: a short word before the game (condition only)
+  setTactics: (styles: Record<string, Style>, concept?: Partial<Record<Side, Concept>>) => void // lineup screen: the manager's play styles
   leaveLocker: () => void      // locker room -> draft of the next game
   simulateRest: () => void     // when the user has no series: sim current round/playoff day
 }
@@ -209,7 +214,7 @@ export const useGame = create<State>()(
           const locked = lockAfterGame(live.locked, g.picks.blue, g.picks.red)
           set({
             result: null, screen: 'locker', condition: played,
-            live: { ...live, games, locked, blue: loser, red: loser === live.blue ? live.red : live.blue, draft: newDraft(locked), gameSeed: newSeed(), focus: undefined },
+            live: { ...live, games, locked, blue: loser, red: loser === live.blue ? live.red : live.blue, draft: newDraft(locked), gameSeed: newSeed(), focus: undefined, tactics: undefined, concept: undefined },
           })
           return
         }
@@ -220,6 +225,7 @@ export const useGame = create<State>()(
 
       holdTalk: (o) => set((st) => ({ condition: applyTalk(st.condition, o), live: st.live ? { ...st.live, focus: o.focus } : st.live })),
       preTalk: (o) => set((st) => ({ condition: applyTalk(st.condition, o) })),
+      setTactics: (styles, concept) => set((st) => ({ live: st.live ? { ...st.live, tactics: styles, concept } : st.live })),
       leaveLocker: () => set((st) => (st.live ? { screen: 'draft' } : { screen: 'dashboard', wrap: null })),
 
       simulateRest: () => {
