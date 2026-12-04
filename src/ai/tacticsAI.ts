@@ -1,14 +1,12 @@
 // Style and concept choice for AI-managed teams (the opponent in the user's match and every auto-simulated match).
-// Each player gets the style that fits his champion's identity and his own attributes; a good coach also reads the opponent and tilts the plan
-// towards the concept that beats theirs. Noise keeps teams from always choosing the same thing.
+// Each player gets the style that fits his champion's identity and his own attributes; a good coach also lines the styles up behind one concept. Noise keeps teams from always choosing the same thing.
 import { COACH_BY_TEAM, PLAYER_BY_ID } from '../data'
 import { availableStyles, conceptOf, identityOf, type Concept, type Style } from '../engine/tactics'
 import type { Rng } from '../engine/rng'
 import type { Pos } from '../types'
 
 export interface TacticsSlot { playerId: string; champId: string; role: Pos }
-const BEATS: Record<Concept, Concept> = { early: 'split', split: 'poke', poke: 'objective', objective: 'scale', scale: 'early' }
-/** Style that pulls a player towards a concept (used when the coach counters the opponent). */
+/** Style that pulls a player towards a concept (used when the coach builds a coherent plan). */
 const FOR_CONCEPT: Record<Concept, Style[]> = { early: ['lane', 'tempo', 'pick'], objective: ['objective', 'fight'], scale: ['scale'], split: ['split', 'side'], poke: ['fight'] }
 
 export function styleScore(style: Style, champId: string, a: { laning: number; teamfight: number; macro: number; mechanics: number }): number {
@@ -28,6 +26,7 @@ export function styleScore(style: Style, champId: string, a: { laning: number; t
 
 /** Styles for one team: `mine` in role order, `theirs` = the opposing slots (their champions are known after the draft). */
 export function chooseTactics(teamId: string, mine: TacticsSlot[], theirs: TacticsSlot[], rng: Rng): Record<string, Style> {
+  void theirs // the opponent's picks no longer steer the plan: no concept beats another in real games
   const coach = COACH_BY_TEAM[teamId]?.attrs.tactics ?? 60
   const noise = 1.3 - coach / 100 // a better coach is less random
   const out: Record<string, Style> = {}
@@ -36,12 +35,11 @@ export function chooseTactics(teamId: string, mine: TacticsSlot[], theirs: Tacti
     const scored = availableStyles(s.champId, s.role).map((st) => ({ st, v: styleScore(st, s.champId, a) + rng.range(0, noise) }))
     out[s.playerId] = scored.sort((x, y) => y.v - x.v)[0].st
   }
-  // read the opponent: with a good coach, switch the two best-fitting players to a style that beats their likely concept
+  // a good coach makes the plan coherent: the players whose style does not fit the team's leading concept switch to one that does (a coherent plan is worth a little, see planFactor)
   if (rng.chance(clampP((coach - 40) / 90))) {
-    const theirs0 = conceptOf(theirs.map(() => 'default' as Style), theirs.map((x) => x.champId)).concept
-    const want = (Object.keys(BEATS) as Concept[]).find((c) => BEATS[c] === theirs0)!
-    const cands = mine.flatMap((s) => availableStyles(s.champId, s.role).filter((st) => FOR_CONCEPT[want].includes(st)).map((st) => ({ s, st, v: styleScore(st, s.champId, PLAYER_BY_ID[s.playerId].attrs) })))
-      .sort((x, y) => y.v - x.v)
+    const lead = conceptOf(mine.map((s) => out[s.playerId]), mine.map((s) => s.champId)).concept
+    const cands = mine.flatMap((s) => availableStyles(s.champId, s.role).filter((st) => FOR_CONCEPT[lead].includes(st) && out[s.playerId] !== st)
+      .map((st) => ({ s, st, v: styleScore(st, s.champId, PLAYER_BY_ID[s.playerId].attrs) }))).sort((x, y) => y.v - x.v)
     const used = new Set<string>()
     for (const c of cands) { if (used.size >= 2) break; if (used.has(c.s.playerId)) continue; used.add(c.s.playerId); out[c.s.playerId] = c.st }
   }

@@ -80,16 +80,28 @@ async function main() {
   // ---- role by pick slot ----
   const overall = zeros(), byType: Record<string, Counts> = {}, byTeam: Record<string, Counts> = {}
   const typeShare: Record<string, number> = {}, teamType: Record<string, Record<string, number>> = {}
+  // comp type vs comp type: [games, wins of the row type] (both directions), from the real results
+  const typeWin: Record<string, Record<string, [number, number]>> = {}
   const pairs: Record<'r1r2' | 'b2b3', Record<string, number>> = { r1r2: {}, b2b3: {} }
+  // role of the next pick given the set of roles the team has already taken (first-pick team / second-pick team): the conditional the draft AI samples from
+  const seqNext: Record<'first' | 'second', Record<string, number[]>> = { first: {}, second: {} }
   for (const d of clean) {
     for (const [ti, t] of d.teams.entries()) {
       const type = typeOf(t.picks.map((p) => p.c))
+      const foeType = typeOf(d.teams[1 - ti].picks.map((p) => p.c))
+      const cell = ((typeWin[type] ??= {})[foeType] ??= [0, 0]); cell[0]++; if (t.won) cell[1]++
       typeShare[type] = (typeShare[type] ?? 0) + 1
       if (t.id) (teamType[t.id] ??= {})[type] = (teamType[t.id][type] ?? 0) + 1
       const ct = (byType[type] ??= zeros()), cm = t.id ? (byTeam[t.id] ??= zeros()) : null
       for (const p of t.picks) {
         const ri = ROLES.indexOf(p.role)
         overall[p.slot][ri]++; ct[p.slot][ri]++; if (cm) cm[p.slot][ri]++
+      }
+      const ordered = [...t.picks].sort((a, b) => a.slot - b.slot).map((p) => p.role)
+      for (let k = 0; k < 5; k++) {
+        const key = ordered.slice(0, k).sort().join('+')
+        const row = ((seqNext[ti === 0 ? 'first' : 'second'][key]) ??= ROLES.map(() => 0))
+        row[ROLES.indexOf(ordered[k])]++
       }
       const bySlot = (s: number) => t.picks.find((p) => p.slot === s)!.role
       const key = (a: string, b: string) => [a, b].sort().join('+')
@@ -102,7 +114,8 @@ async function main() {
 
   // ---- bans ----
   const banRole = zeros(), open = { n: 0, hit: 0, denial: 0 }
-  const whenOpen = ROLES.map(() => ({ opp: 0, ban: 0 }))
+  // per role: share of the second-rotation bans spent on it when the enemy has not picked it, split by whether the banning team already has that role
+  const whenOpen = { free: ROLES.map(() => ({ opp: 0, ban: 0 })), filled: ROLES.map(() => ({ opp: 0, ban: 0 })) }
   for (const d of clean) {
     for (const [ti, t] of d.teams.entries()) {
       const enemy = d.teams[1 - ti], mine = t
@@ -121,8 +134,9 @@ async function main() {
       const second = t.bans.filter((b) => b.slot >= 6)
       ROLES.forEach((role, ri) => {
         if (enemyPicked.has(role)) return
-        whenOpen[ri].opp += second.length || 0
-        whenOpen[ri].ban += second.filter((b) => mainRole(b.c) === role).length
+        const w = whenOpen[minePicked.has(role) ? 'filled' : 'free'][ri]
+        w.opp += second.length
+        w.ban += second.filter((b) => mainRole(b.c) === role).length
       })
     }
   }
@@ -157,10 +171,11 @@ async function main() {
   const out = {
     source: 'Leaguepedia PicksAndBansS7 + ScoreboardGames, LCK 2025-26', games: clean.length, roles: ROLES,
     slotRole: { overall: norm(overall), byType: Object.fromEntries(Object.entries(byType).map(([k, v]) => [k, { n: v.reduce((a, r) => a + r[0] + r[1] + r[2] + r[3] + r[4], 0) / 5, counts: v }])), byTeam: Object.fromEntries(Object.entries(byTeam).map(([k, v]) => [k, v])) },
+    seqNext, typeWin,
     typeShare: Object.fromEntries(Object.entries(typeShare).map(([k, v]) => [k, r3(v / nTeamGames)])),
     teamType: Object.fromEntries(Object.entries(teamType).map(([k, v]) => [k, share(v, Object.values(v).reduce((a, b) => a + b, 0))])),
     pairs: { r1r2: share(pairs.r1r2, clean.length), b2b3: share(pairs.b2b3, clean.length) },
-    banRole: { bySlot: norm(banRole), secondRotationEnemyOpen: r3(open.hit / open.n), secondRotationDenial: r3(open.denial / open.n), rateWhenOpen: whenOpen.map((w) => r3(w.ban / Math.max(1, w.opp))) },
+    banRole: { bySlot: norm(banRole), secondRotationEnemyOpen: r3(open.hit / open.n), secondRotationDenial: r3(open.denial / open.n), rateWhenOpen: { free: whenOpen.free.map((w) => r3(w.ban / Math.max(1, w.opp))), filled: whenOpen.filled.map((w) => r3(w.ban / Math.max(1, w.opp))) } },
     champEarly: Object.fromEntries(Object.entries(champEarly).filter(([, v]) => v.n >= 5).map(([k, v]) => [k, r3(v.early / v.n)])),
     compNorm, length,
   }
@@ -170,7 +185,7 @@ async function main() {
   console.log('role by slot (TOP JGL MID ADC SUP):')
   norm(overall).forEach((row, i) => console.log(['B1', 'R1', 'R2', 'B2', 'B3', 'R3', 'R4', 'B4', 'B5', 'R5'][i], row.map(pct).join(' ')))
   console.log('comp type share', JSON.stringify(out.typeShare))
-  console.log('second rotation bans on enemy-open roles', out.banRole.secondRotationEnemyOpen, 'denial', out.banRole.secondRotationDenial)
+  console.log('second rotation bans on enemy-open roles', out.banRole.secondRotationEnemyOpen, 'denial', out.banRole.secondRotationDenial, 'rate when open', JSON.stringify(out.banRole.rateWhenOpen))
   console.log('length', JSON.stringify({ ...length, byLead: undefined, byLength: undefined }))
   console.log('by lead', JSON.stringify(length.byLead))
 }

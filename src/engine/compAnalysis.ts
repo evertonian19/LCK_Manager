@@ -6,16 +6,6 @@ export type CompType = 'teamfight' | 'pick' | 'split' | 'poke' | 'snowball' | 's
 export const COMP_LABEL: Record<CompType, string> = {
   teamfight: '한타', pick: '픽/암살', split: '스플릿', poke: '포킹', snowball: '초반 스노우볼', scaling: '후반 스케일링',
 }
-// Rock-paper-scissors style edges: key beats values (bonus applied to the key side).
-const BEATS: Record<CompType, CompType[]> = {
-  teamfight: ['poke', 'split'],
-  pick: ['teamfight', 'scaling'],
-  split: ['pick', 'scaling'],
-  poke: ['pick', 'scaling'],
-  snowball: ['scaling', 'poke'],
-  scaling: ['teamfight', 'snowball'],
-}
-
 export interface CompProfile {
   traits: Traits               // per-champion average
   ap: number                   // share of AP damage 0..1
@@ -36,7 +26,7 @@ export function compScores(traits: Traits): Record<CompType, number> {
   }
 }
 /** Mean and spread of every style score over real LCK 2025-26 comps (scripts/data/draft-patterns.ts); a comp's type is the style it exceeds the real average in the most. */
-const NORM = ((patterns as unknown as { compNorm?: Record<CompType, { mean: number; sd: number }> }).compNorm) ??
+export const compNorm = ((patterns as unknown as { compNorm?: Record<CompType, { mean: number; sd: number }> }).compNorm) ??
   ({ teamfight: { mean: 9, sd: 1 }, pick: { mean: 10.5, sd: 1 }, split: { mean: 9, sd: 1 }, poke: { mean: 10, sd: 1 }, snowball: { mean: 11, sd: 1 }, scaling: { mean: 12, sd: 1 } } as Record<CompType, { mean: number; sd: number }>)
 
 export function analyzeComp(champIds: string[]): CompProfile {
@@ -54,7 +44,7 @@ export function analyzeComp(champIds: string[]): CompProfile {
   const dmgBalance = 1 - Math.abs(apShare - 0.4) / 0.6 // ideal ~40% AP
 
   const scores = compScores(traits)
-  const type = (Object.keys(scores) as CompType[]).sort((x, y) => (scores[y] - NORM[y].mean) / NORM[y].sd - (scores[x] - NORM[x].mean) / NORM[x].sd)[0]
+  const type = (Object.keys(scores) as CompType[]).sort((x, y) => (scores[y] - compNorm[y].mean) / compNorm[y].sd - (scores[x] - compNorm[x].mean) / compNorm[x].sd)[0]
   const phase = {
     early: traits.early * 0.7 + traits.burst * 0.2 + traits.pick * 0.1,
     mid: traits.engage * 0.3 + traits.objective * 0.3 + traits.pick * 0.2 + traits.poke * 0.2,
@@ -63,9 +53,12 @@ export function analyzeComp(champIds: string[]): CompProfile {
   return { traits, ap: apShare, type, phase, dmgBalance: Math.max(0, Math.min(1, dmgBalance)) }
 }
 
-/** Positive when comp A has the stylistic edge over comp B. Range about -0.04..0.04. */
+/**
+ * Positive when comp type A has beaten comp type B more often than not in real LCK 2025-26 games (win rate shrunk towards 50% by 200 games, in win-rate units,
+ * capped at +-0.03). Antisymmetric by construction.
+ */
+const TW = ((patterns as unknown as { typeWin?: Record<string, Record<string, [number, number]>> }).typeWin) ?? {}
 export function typeMatchup(a: CompType, b: CompType): number {
-  if (BEATS[a].includes(b)) return 0.035
-  if (BEATS[b].includes(a)) return -0.035
-  return 0
+  const [games, wins] = TW[a]?.[b] ?? [0, 0] // the other direction is the mirror image, so one row is enough
+  return Math.max(-0.03, Math.min(0.03, (wins + 100) / (games + 200) - 0.5))
 }

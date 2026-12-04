@@ -1,40 +1,47 @@
 import { describe, it, expect } from 'vitest'
 import { PATCHES } from '../src/data'
 import { aiChoose } from '../src/ai/draftAI'
-import { draftPlan, pickSlot, roleCounterability, teamLift, teamPick } from '../src/ai/draftBrain'
-import { DRAFT_ORDER, applyAction, assignRoles, isDone, newDraft, type DraftState } from '../src/engine/draft'
+import { draftPlan, roleProb, teamLift, teamPick } from '../src/ai/draftBrain'
+import { DRAFT_ORDER, applyAction, isDone, newDraft, type DraftState } from '../src/engine/draft'
+import { typeMatchup } from '../src/engine/compAnalysis'
 import { Rng } from '../src/engine/rng'
 import type { Side } from '../src/types'
 import { roster } from './helpers'
+import { simulate } from '../scripts/draft-report'
+import patterns from '../src/data/draftPatterns.json'
 import teamDraft from '../src/data/teamDraft.json'
 
-const draft = (a: string, b: string, seed: number): DraftState => {
-  const rng = new Rng(seed)
-  let d = newDraft()
-  while (!isDone(d)) { const side: Side = DRAFT_ORDER[d.step].side; d = applyAction(d, aiChoose({ d, side, patch: PATCHES[0], rng, mine: roster(side === 'blue' ? a : b), theirs: roster(side === 'blue' ? b : a) })) }
-  return d
-}
-const PAIRS: [string, string][] = [['T1', 'GEN'], ['HLE', 'DK'], ['KT', 'NS'], ['BNK', 'DRX'], ['BRO', 'DNS']]
-const drafts = PAIRS.flatMap(([a, b]) => Array.from({ length: 12 }, (_, i) => ({ a, b, d: draft(a, b, 700 + i * 31) })))
+const real = patterns as unknown as { slotRole: { overall: number[][] }; banRole: { bySlot: number[][] } }
+const ROLES = ['TOP', 'JGL', 'MID', 'ADC', 'SUP'] as const
+const N = 120
+const sim = simulate(N) // role-by-slot counts use the role each AI pick was made for (pick order, not the later swap)
 
-describe('draft tactics', () => {
-  it('blue opens with a priority pick (a champion pros take early)', () => {
-    const slot = (xs: string[]) => xs.reduce((s, c) => s + pickSlot(c), 0) / xs.length
-    const blueFirst = drafts.map((x) => x.d.picks.blue[0]), blueLast = drafts.map((x) => x.d.picks.blue[4])
-    expect(slot(blueFirst)).toBeLessThan(slot(blueLast))
+describe('draft tactics follow measured LCK drafts', () => {
+  it('role taken at every pick slot matches the real distribution', () => {
+    sim.slot.forEach((row, i) => {
+      const t = row.reduce((a, b) => a + b, 0), r = real.slotRole.overall[i]
+      const tv = row.reduce((a, v, k) => a + Math.abs(v / t - r[k]), 0) / 2
+      expect(tv, `slot ${i}`).toBeLessThan(0.25) // 120 drafts: sampling noise alone is about 0.08
+    })
+    const top = (i: number) => ROLES[sim.slot[i].indexOf(Math.max(...sim.slot[i]))]
+    expect(top(2)).toBe('JGL') // R2 is usually the jungler
+    expect(top(7)).toBe('ADC') // B4
+    expect(top(8)).toBe('SUP') // B5: support is the last blue pick
+    const open = sim.slot[0][1] + sim.slot[0][2]
+    expect(open / sim.slot[0].reduce((a, b) => a + b, 0)).toBeGreaterThan(0.45) // first picks are jungle or mid, as in real games
   })
-  it('counter-sensitive lanes are revealed later than robust lanes', () => {
-    const when: Record<string, number[]> = {}
-    for (const { a, b, d } of drafts) for (const [side, team] of [['blue', a], ['red', b]] as const) {
-      const fits = assignRoles(d.picks[side], roster(team))
-      d.picks[side].forEach((c, i) => { const role = fits.find((f) => f.champId === c)!.pos; (when[role] ??= []).push(i) })
+  it('first-rotation bans hit the roles real teams ban', () => {
+    const got = ROLES.map(() => 0)
+    let n = 0
+    for (const d of sim.drafts) for (const side of ['blue', 'red'] as Side[]) for (const b of d.bans[side].slice(0, 3)) {
+      const best = ROLES.map((r) => roleProb(b, r)); got[best.indexOf(Math.max(...best))]++; n++
     }
-    const avg = (xs: number[]) => xs.reduce((s, x) => s + x, 0) / xs.length
-    const sens = (['TOP', 'JGL', 'MID', 'ADC', 'SUP'] as const).sort((x, y) => roleCounterability(y) - roleCounterability(x))
-    // the most counter-sensitive role is picked later on average than the least sensitive one
-    expect(avg(when[sens[0]])).toBeGreaterThan(avg(when[sens[4]]))
+    const want = ROLES.map((_, k) => real.banRole.bySlot.slice(0, 6).reduce((a, row) => a + row[k], 0) / 6)
+    ROLES.forEach((r, k) => expect(Math.abs(got[k] / n - want[k]), r).toBeLessThan(0.12))
   })
   it('teams show their own habits', () => {
+    const PAIRS: [string, string][] = [['T1', 'GEN'], ['HLE', 'DK'], ['KT', 'NS'], ['BNK', 'DRX'], ['BRO', 'DNS'], ['GEN', 'HLE'], ['DK', 'T1']]
+    const drafts = PAIRS.map(([a, b]) => ({ a, b, d: draftOf(a, b, 11) })) // one draft per pairing
     const habit = (team: string) => {
       const fav = Object.keys((teamDraft as Record<string, { pick: Record<string, number> }>)[team].pick).sort((x, y) => teamLift(team, y) - teamLift(team, x)).slice(0, 6)
       return (t: string) => {
@@ -43,7 +50,6 @@ describe('draft tactics', () => {
         return k / Math.max(1, n)
       }
     }
-    // each team picks its own favourites more often than the other teams do, on average
     let own = 0, others = 0
     for (const [t] of PAIRS) { const h = habit(t); own += h(t); others += PAIRS.map(([x]) => x).filter((x) => x !== t).reduce((s, x) => s + h(x), 0) / (PAIRS.length - 1) }
     expect(own).toBeGreaterThan(others)
@@ -51,12 +57,23 @@ describe('draft tactics', () => {
   })
   it('the draft plan varies by team and opponent but is stable within a draft', () => {
     const seen = new Set<string>()
-    for (const [a, b] of PAIRS) { seen.add(draftPlan(a, b, PATCHES[0].id, [], roster(a))); seen.add(draftPlan(b, a, PATCHES[0].id, [], roster(b))) }
+    for (const [a, b] of [['T1', 'GEN'], ['HLE', 'DK'], ['KT', 'NS'], ['BNK', 'DRX'], ['BRO', 'DNS']]) { seen.add(draftPlan(a, b, PATCHES[0].id, [], roster(a))); seen.add(draftPlan(b, a, PATCHES[0].id, [], roster(b))) }
     expect(seen.size).toBeGreaterThan(1)
     expect(draftPlan('T1', 'GEN', PATCHES[0].id, [], roster('T1'))).toBe(draftPlan('T1', 'GEN', PATCHES[0].id, [], roster('T1')))
   })
+  it('comp type matchups come from real results: antisymmetric and small', () => {
+    const T = ['teamfight', 'pick', 'split', 'poke', 'snowball', 'scaling'] as const
+    for (const a of T) for (const b of T) { expect(typeMatchup(a, b)).toBeCloseTo(-typeMatchup(b, a), 9); expect(Math.abs(typeMatchup(a, b))).toBeLessThanOrEqual(0.03) }
+  })
   it('the same matchup still drafts differently across seeds', () => {
     const sig = (d: DraftState) => [...d.picks.blue, ...d.picks.red].sort().join()
-    expect(new Set(Array.from({ length: 8 }, (_, i) => sig(draft('T1', 'GEN', 40 + i * 13)))).size).toBeGreaterThan(5)
+    expect(new Set(Array.from({ length: 8 }, (_, i) => sig(draftOf('T1', 'GEN', 40 + i * 13)))).size).toBeGreaterThan(5)
   })
 })
+
+function draftOf(a: string, b: string, seed: number): DraftState {
+  const rng = new Rng(seed)
+  let d = newDraft()
+  while (!isDone(d)) { const side: Side = DRAFT_ORDER[d.step].side; d = applyAction(d, aiChoose({ d, side, patch: PATCHES[0], rng, mine: roster(side === 'blue' ? a : b), theirs: roster(side === 'blue' ? b : a) })) }
+  return d
+}

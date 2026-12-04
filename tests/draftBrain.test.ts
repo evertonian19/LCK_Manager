@@ -31,7 +31,7 @@ describe('draft brain data', () => {
 })
 
 describe('pro-style drafting', () => {
-  it('last picks counter the revealed laner (positive lane edge in most drafts)', () => {
+  it('last picks never walk into a lane counter against the revealed laner', () => {
     // red already revealed MID Azir and TOP Ornn; blue still needs top and mid
     const d = base(['JarvanIV', 'Caitlyn', 'Nautilus'], ['Azir', 'Vi', 'Ornn', 'Jinx', 'Rakan'])
     let good = 0
@@ -39,24 +39,20 @@ describe('pro-style drafting', () => {
       const id = pickChoice({ d, side: 'blue', patch, rng: new Rng(seed), mine: roster('T1'), theirs: roster('GEN') })
       const c = CHAMP_BY_ID[id]
       const edge = Math.max(...[['MID', 'Azir'], ['TOP', 'Ornn']].filter(([r]) => c.positions.includes(r as never)).map(([r, foe]) => laneEdge(id, foe, r as never)), -1)
-      if (edge >= 0) good++
+      if (edge >= -0.02) good++ // the role is drawn from real drafts (top or mid), then the pick counters that lane
     }
-    expect(good).toBeGreaterThanOrEqual(30)
+    expect(good).toBeGreaterThanOrEqual(38)
   })
 
-  it('keeps top/mid for later and takes contested picks first', () => {
-    let firstTopMid = 0, lastTopMid = 0, firstPres = 0, lastPres = 0, n = 0
+  it('takes contested picks first', () => {
+    let firstPres = 0, lastPres = 0, n = 0
     for (const [a, b] of [['T1', 'GEN'], ['HLE', 'DK'], ['KT', 'NS']]) for (let seed = 1; seed <= 15; seed++) {
       const d = fullDraft(a, b, seed * 3)
       for (const side of ['blue', 'red'] as Side[]) {
-        const who = slotPlayers(d.picks[side], roster(side === 'blue' ? a : b))
-        const tm = (i: number) => (who[i].role === 'TOP' || who[i].role === 'MID' ? 1 : 0)
-        firstTopMid += tm(0) + tm(1); lastTopMid += tm(3) + tm(4)
         firstPres += presence(d.picks[side][0]) + presence(d.picks[side][1]); lastPres += presence(d.picks[side][3]) + presence(d.picks[side][4])
         n++
       }
     }
-    expect(lastTopMid).toBeGreaterThan(firstTopMid)
     expect(firstPres / n).toBeGreaterThan(lastPres / n)
   }, 60000)
 

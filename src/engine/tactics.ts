@@ -99,18 +99,12 @@ export const CONCEPT_FX: Record<Concept, ConceptFx> = {
 }
 
 /**
- * Concept matchup: a cycle early > split > poke > objective > scale > early (+-1.5% on the whole team all game); antisymmetric.
- * Phase profiles (early/late power in CONCEPT_FX) add the timing part: the early team leads first, the scaling team wins late.
+ * Concepts have no rock-paper-scissors table: in real LCK games no comp type beats another by a measurable margin (see typeMatchup), so a concept's matchup is only
+ * its timing (early/late power in CONCEPT_FX: the early team leads first, the scaling team is stronger late) and its event weights.
+ * Team strength multiplier from how coherent the five styles are (+-0.75%).
  */
-const BEATS: Record<Concept, Concept> = { early: 'split', split: 'poke', poke: 'objective', objective: 'scale', scale: 'early' }
-export function conceptEdge(a: Concept, b: Concept): number {
-  if (a === b) return 0
-  return BEATS[a] === b ? 0.015 : BEATS[b] === a ? -0.015 : 0
-}
-
-/** Team strength multiplier from the concept matchup and how coherent the five styles are (+-1.5%). */
-export function planFactor(mine: TeamPlan, theirs: TeamPlan): number {
-  return 1 + conceptEdge(mine.concept, theirs.concept) + 0.015 * (mine.coherence - 0.5) * 2 * 0.5
+export function planFactor(mine: TeamPlan, _theirs: TeamPlan): number {
+  return 1 + 0.015 * (mine.coherence - 0.5) * 2 * 0.5
 }
 
 export interface Tactics { styles: Record<string, Style> }

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { CHAMPIONS, PLAYERS } from '../src/data'
-import { STYLES, STYLE_FX, availableStyles, conceptEdge, conceptOf, planFactor, type Concept, type Style } from '../src/engine/tactics'
+import { STYLES, STYLE_FX, availableStyles, conceptOf, planFactor, type Concept, type Style } from '../src/engine/tactics'
 import { chooseTactics } from '../src/ai/tacticsAI'
 import { Rng } from '../src/engine/rng'
 import { simulateMatch } from '../src/engine/matchSim'
@@ -28,8 +28,12 @@ describe('play styles', () => {
 })
 
 describe('team concepts', () => {
-  it('the concept matchup is antisymmetric and bounded', () => {
-    for (const a of CONCEPTS) for (const b of CONCEPTS) { expect(conceptEdge(a, b)).toBeCloseTo(-conceptEdge(b, a), 9); expect(Math.abs(conceptEdge(a, b))).toBeLessThanOrEqual(0.015) }
+  it('concepts have no invented matchup table: the plan factor depends only on coherence and stays within 1%', () => {
+    for (const a of CONCEPTS) for (const b of CONCEPTS) {
+      const mine = { concept: a, coherence: 0.6 }, theirs = { concept: b, coherence: 0.6 }
+      expect(planFactor(mine, theirs)).toBeCloseTo(planFactor(mine, { concept: 'early', coherence: 0.6 }), 9)
+      expect(Math.abs(planFactor(mine, theirs) - 1)).toBeLessThanOrEqual(0.01)
+    }
   })
   it('five agreeing styles are more coherent than a mixed team, and add up to the matching concept', () => {
     const champs = ['Jax', 'Vi', 'Azir', 'Jinx', 'Rakan']

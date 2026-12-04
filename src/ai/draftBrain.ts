@@ -66,7 +66,9 @@ export function compNeeds(picks: string[]): number {
 
 // ---- team habits and draft plans (src/data/teamDraft.json: real LCK 2025-26 pick/ban habits per team) ----
 import teamDraftJson from '../data/teamDraft.json'
-import { identityOf, type Concept } from '../engine/tactics'
+import patternsJson from '../data/draftPatterns.json'
+import { compScores, compNorm, type CompType } from '../engine/compAnalysis'
+import { CHAMP_BY_ID as CB } from '../data'
 
 const TD = teamDraftJson as unknown as Record<string, { games: number; pick: Record<string, number>; first: Record<string, number>; ban: Record<string, number> }>
 /** Share of this team's recent games in which it picked the champion (0 when unknown). */
@@ -88,50 +90,104 @@ export function teamLift(teamId: string, champ: string): number {
   return v
 }
 
-/** How much a lane is decided by the matchup (mean |lane edge| in pro games), 0..1 against the most counter-sensitive role. Counter-sensitive lanes are revealed late. */
-let SPREAD: Record<string, number> | null = null
-export function roleCounterability(role: Pos): number {
-  if (!SPREAD) {
-    const raw: Record<string, number> = {}
-    for (const r of ['TOP', 'JGL', 'MID', 'ADC', 'SUP'] as Pos[]) {
-      const vals = Object.values(S.lane[r] ?? {}).filter(([n]) => n >= 5).map(([, e]) => Math.abs(e))
-      raw[r] = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0
-    }
-    const mx = Math.max(...Object.values(raw), 1e-9)
-    // pro convention (top and mid are decided by the matchup, support and jungle by the map) carries most of the weight: single-role lane samples are noisy
-    const prior: Record<string, number> = { TOP: 1, MID: 0.9, ADC: 0.5, JGL: 0.4, SUP: 0.3 }
-    SPREAD = Object.fromEntries(Object.entries(raw).map(([r, v]) => [r, 0.7 * prior[r] + 0.3 * (v / mx)]))
-  }
-  return SPREAD[role] ?? 0.5
+// ---- measured draft patterns (src/data/draftPatterns.json, scripts/data/draft-patterns.ts: real LCK 2025-26 drafts) ----
+const ROLE_LIST: Pos[] = ['TOP', 'JGL', 'MID', 'ADC', 'SUP']
+const PT = patternsJson as unknown as {
+  seqNext: Record<'first' | 'second', Record<string, number[]>>
+  slotRole: { overall: number[][]; byType: Record<string, { counts: number[][] }>; byTeam: Record<string, number[][]> }
+  typeShare: Record<string, number>; teamType: Record<string, Record<string, number>>
+  banRole: { bySlot: number[][]; rateWhenOpen: { free: number[]; filled: number[] } }
+  champEarly: Record<string, number>
 }
+const K_TYPE = 40, K_TEAM = 30 // shrinkage: this many drafts of prior before a comp type's / a team's own habits count fully
 
-/** How well a champion fits a draft plan (0..10): the identity score the concept cares about. */
-export const planFit = (concept: Concept, champ: string): number => {
-  const id = identityOf(champ)
-  switch (concept) {
-    case 'early': return (id.lane + id.pick) / 2
-    case 'objective': return (id.obj + id.fight) / 2
-    case 'scale': return id.scaling
-    case 'split': return id.side
-    case 'poke': return id.siege
-  }
-}
-
-const hashStr = (s: string) => { let h = 2166136261; for (const ch of s) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return (h >>> 0) / 4294967296 }
 /**
- * The team's draft plan: a concept chosen once per game (stable for all of its picks/bans, varies by team, opponent, patch and game of the series).
- * Weighted by what the roster's best champions are good at, so teams with scaling carries lean to scale, split-pushers to split, and so on.
+ * Probability of taking each of the still-open roles at a draft slot (0..9 = B1 R1 R2 B2 B3 R3 R4 B4 B5 R5), renormalised over `open`.
+ * Measured from real drafts: overall by slot, tilted by the comp type the team is building and by the team's own habits.
  */
-export function draftPlan(teamId: string, oppId: string, patchId: string, locked: string[], roster: { pool: Record<string, number> }[]): Concept {
-  const concepts: Concept[] = ['early', 'objective', 'scale', 'split', 'poke']
-  const w = concepts.map((c) => {
-    const strength = roster.reduce((a, p) => {
-      const top = Object.entries(p.pool).sort((x, y) => y[1] - x[1]).slice(0, 4)
-      return a + top.reduce((s, [id, m]) => s + planFit(c, id) * (m / 100), 0) / Math.max(1, top.length)
-    }, 0) / Math.max(1, roster.length)
-    return Math.exp(strength * 0.55)
-  })
-  let r = hashStr(`${teamId}|${oppId}|${patchId}|${locked.length}|${locked.join(',')}`) * w.reduce((a, b) => a + b, 0)
-  for (let i = 0; i < concepts.length; i++) { r -= w[i]; if (r <= 0) return concepts[i] }
-  return concepts[0]
+export function slotRoleProb(slot: number, type: CompType | undefined, team: string, open: Pos[]): Record<string, number> {
+  const s = Math.max(0, Math.min(9, slot))
+  const base = PT.slotRole.overall[s]
+  const tc = type ? PT.slotRole.byType[type]?.counts[s] : undefined
+  const tn = tc ? tc.reduce((a, b) => a + b, 0) : 0
+  const pt = base.map((b, i) => (tc ? (tc[i] + K_TYPE * b) / (tn + K_TYPE) : b))
+  const mc = PT.slotRole.byTeam[team]?.[s]
+  const mn = mc ? mc.reduce((a, b) => a + b, 0) : 0
+  const pm = pt.map((b, i) => (mc ? (mc[i] + K_TEAM * b) / (mn + K_TEAM) : b))
+  const tot = open.reduce((a, r) => a + pm[ROLE_LIST.indexOf(r)], 0) || 1
+  return Object.fromEntries(open.map((r) => [r, pm[ROLE_LIST.indexOf(r)] / tot]))
 }
+
+/**
+ * Which role a team takes next, given the roles it already has (measured: the conditional distribution over real drafts for the first-/second-pick team, which is why
+ * support is left to the end and top is the late counter), tilted by what this comp type and this team do at this slot compared with everyone.
+ */
+export function nextRoleProb(first: boolean, taken: Pos[], slot: number, type: CompType | undefined, team: string, open: Pos[]): Record<string, number> {
+  const row = PT.seqNext[first ? 'first' : 'second'][[...taken].sort().join('+')]
+  const tilt = slotRoleProb(slot, type, team, open), flat = slotRoleProb(slot, undefined, '', open)
+  const w = open.map((r) => ((row?.[ROLE_LIST.indexOf(r)] ?? 0) + 0.5) * (tilt[r] / Math.max(1e-6, flat[r])))
+  const tot = w.reduce((a, b) => a + b, 0) || 1
+  return Object.fromEntries(open.map((r, i) => [r, w[i] / tot]))
+}
+
+/** Share of real first-rotation bans (by ban slot 0..5) that hit the role of a champion; flex champions use their role mix. */
+export function banRoleP(slot: number, id: string): number {
+  const row = PT.banRole.bySlot[Math.max(0, Math.min(9, slot))]
+  const shares = ROLE_LIST.map((r) => roleProb(id, r))
+  const tot = shares.reduce((a, b) => a + b, 0) || 1
+  return shares.reduce((a, v, i) => a + (v / tot) * row[i], 0)
+}
+/** Second rotation: how likely a ban is spent on this champion's role given the enemy has not picked it, and whether our team already has it. */
+export function denyP(id: string, enemyPicked: Pos[], minePicked: Pos[]): number {
+  const shares = ROLE_LIST.map((r) => roleProb(id, r))
+  const tot = shares.reduce((a, b) => a + b, 0) || 1
+  return shares.reduce((a, v, i) => {
+    const r = ROLE_LIST[i]
+    if (enemyPicked.includes(r)) return a
+    return a + (v / tot) * (minePicked.includes(r) ? PT.banRole.rateWhenOpen.filled[i] : PT.banRole.rateWhenOpen.free[i])
+  }, 0)
+}
+/** Share of this champion's pro picks that happened in the first three pick slots (B1 R1 R2): how much teams treat it as a priority pick. */
+export const earlyShare = (id: string) => PT.champEarly[id] ?? 0.3
+
+/** z-score of how strongly a (partial) comp fits each real comp type: the comp's score minus the real average, in real standard deviations. */
+const Z1 = new Map<string, Record<CompType, number>>()
+export function compZ(champIds: string[]): Record<CompType, number> {
+  const key = champIds.length === 1 ? champIds[0] : ''
+  const hit = key ? Z1.get(key) : undefined
+  if (hit) return hit
+  const out = compZRaw(champIds)
+  if (key) Z1.set(key, out)
+  return out
+}
+function compZRaw(champIds: string[]): Record<CompType, number> {
+  const keys = ['engage', 'peel', 'poke', 'pick', 'splitPush', 'scaling', 'early', 'burst', 'sustain', 'objective'] as const
+  const traits = Object.fromEntries(keys.map((k) => [k, 0])) as unknown as Parameters<typeof compScores>[0]
+  const n = Math.max(1, champIds.length)
+  for (const id of champIds) { const c = CB[id]; if (c) for (const k of keys) (traits as unknown as Record<string, number>)[k] += c.traits[k] / n }
+  const sc = compScores(traits)
+  return Object.fromEntries((Object.keys(sc) as CompType[]).map((t) => [t, (sc[t] - compNorm[t].mean) / compNorm[t].sd])) as Record<CompType, number>
+}
+
+/** What the team wants to build this game: one comp type, drawn once per game from the team's real type mix, tilted by what its players' best champions suit. Stable within a draft. */
+const PLAN = new Map<string, CompType>()
+export function draftPlan(teamId: string, oppId: string, patchId: string, locked: string[], roster: { pool: Record<string, number> }[]): CompType {
+  const ck = `${teamId}|${oppId}|${patchId}|${locked.join(',')}`
+  const cached = PLAN.get(ck)
+  if (cached) return cached
+  const out = draftPlanRaw(teamId, oppId, patchId, locked, roster)
+  PLAN.set(ck, out)
+  return out
+}
+function draftPlanRaw(teamId: string, oppId: string, patchId: string, locked: string[], roster: { pool: Record<string, number> }[]): CompType {
+  const types = Object.keys(PT.typeShare) as CompType[]
+  const fit = (t: CompType) => roster.reduce((a, p) => {
+    const top = Object.entries(p.pool).sort((x, y) => y[1] - x[1]).slice(0, 4)
+    return a + top.reduce((s, [id, m]) => s + compZ([id])[t] * (m / 100), 0) / Math.max(1, top.length)
+  }, 0) / Math.max(1, roster.length)
+  const w = types.map((t) => (PT.teamType[teamId]?.[t] ?? PT.typeShare[t]) * Math.exp(fit(t) * 0.5))
+  let r = hashStr(`${teamId}|${oppId}|${patchId}|${locked.length}|${locked.join(',')}`) * w.reduce((a, b) => a + b, 0)
+  for (let i = 0; i < types.length; i++) { r -= w[i]; if (r <= 0) return types[i] }
+  return types[0]
+}
+const hashStr = (s: string) => { let h = 2166136261; for (const ch of s) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return (h >>> 0) / 4294967296 }
