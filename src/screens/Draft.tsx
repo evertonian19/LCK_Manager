@@ -218,10 +218,16 @@ export function DraftScreen() {
     return () => clearInterval(id)
   }, [d.step, myTurn, done]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // the AI "thinks" for 1-3 seconds (never longer than the timer)
+  // the AI's thinking time varies like a real draft: snap calls, normal turns, long hesitations and now and then a lock in the last seconds
+  // (late bans and the last picks are heavier decisions); uses its own random source so the draft choices themselves are unchanged
   useEffect(() => {
     if (!step || myTurn) return
-    const wait = Math.min(1000 + rng.current.next() * 2000, DURATION * 600)
+    const r = Math.random(), heavy = d.step >= 12 ? 0.12 : 0 // second ban phase and the last four picks
+    const secs = r < 0.22 - heavy / 2 ? 0.4 + Math.random() * 0.7 // snap
+      : r < 0.62 ? 1.4 + Math.random() * 1.8 // normal
+      : r < 0.88 + heavy / 2 ? 3.2 + Math.random() * 3 // thinking
+      : 8 + Math.random() * Math.max(2, DURATION * 0.6 - 8) // last-second tension (about 8 s up to near the end of the timer)
+    const wait = Math.min(secs * 1000, DURATION * 880)
     const id = setTimeout(() => setDraft(aiDraftStep(d, live!.blue, live!.red, patch, rng.current)), wait)
     return () => clearTimeout(id)
   }, [d.step, myTurn]) // eslint-disable-line react-hooks/exhaustive-deps
