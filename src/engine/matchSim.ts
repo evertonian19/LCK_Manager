@@ -10,6 +10,7 @@ import { eccentricityOf } from './rookies'
 import { DEFAULT_SPELLS, pickAltSpells, spellText, type SpellPair } from './spells'
 import { metaFit, tierPower } from './meta'
 import { Rng } from './rng'
+import { CONCEPT_FX, STYLE_FX, conceptOf, planFactor, type Concept, type Style, type TeamPlan } from './tactics'
 
 // ---------- public types ----------
 export interface SlotSetup { playerId: string; champId: string }
@@ -22,6 +23,10 @@ export interface MatchSetup {
   condition?: Record<string, number>
   /** Locker-room instruction for the next game: lane = play for the lane matchup, objective = rotate for objectives. */
   focus?: Record<string, 'lane' | 'objective'>
+  /** Play style per player id (see tactics.ts); overrides `focus`. Missing = 기본. */
+  tactics?: Record<string, Style>
+  /** Optional manual team concept per side; the default is what the five styles add up to. */
+  concept?: Partial<Record<Side, Concept>>
   /** Attribute gains from training (see development.ts), added to each player's base attributes. */
   growth?: Record<string, Partial<PlayerAttrs>>
   /** Coach tactics bonus per side (about -2%..+2% on macro play). */
@@ -55,6 +60,8 @@ export interface PartResult {
   spells?: [string, string]
   /** Set when the player picked an unusual item path / summoner spells this game (기행). */
   quirk?: string
+  /** Confidence going into the game (-1..1) and the play style the player was given. */
+  confidence?: number; style?: Style
   kills: number; deaths: number; assists: number; cs: number; gold: number; level: number
   dmgDealt: number; dmgTaken: number; vision: number; killParticipation: number; dmgShare: number; goldShare: number
   score: number
@@ -66,6 +73,9 @@ export interface MatchResult {
   dragonTypes: string[]           // drakes slain, in order
   dragonOrder: string[]           // full spawn order of drake types (the minimap shows the upcoming one)
   comp: { blue: CompProfile; red: CompProfile }
+  /** Team concept and how coherent the five styles are, plus each player's style (for the post-game tactical read). */
+  plans: Record<Side, TeamPlan>
+  styles: Record<string, Style>
 }
 
 // ---------- internals ----------
@@ -109,6 +119,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
 
   // --- build participants ---
   const parts: P[] = []
+  const styles: Record<string, Style> = {}
   for (const side of ['blue', 'red'] as Side[]) {
     setup[side].slots.forEach((slot, i) => {
       const pl = PLAYER_BY_ID[slot.playerId]
@@ -139,21 +150,23 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
         else { const std = build; build = altBuildFor(ch, ROLES[i], qr.int(0, 5)); quirk = `비주류 아이템 빌드(${itemName(build.find((id) => !std.includes(id)) ?? build[0])} 선택)` }
         champFit *= 1 + qr.gauss() * 0.02 - 0.004
       }
-      const focus = setup.focus?.[pl.id]
-      const phase = (k: 'early' | 'mid' | 'late') =>
-        0.9 + 0.2 * ((k === 'early' ? ch.traits.early : k === 'late' ? ch.traits.scaling : (ch.traits.engage + ch.traits.objective + ch.traits.pick) / 3) / 10)
+      const style: Style = setup.tactics?.[pl.id] ?? (setup.focus?.[pl.id] === 'lane' ? 'lane' : setup.focus?.[pl.id] === 'objective' ? 'objective' : 'default')
+      const fx = STYLE_FX[style]
+      styles[pl.id] = style
+      const phase = (k: 'early' | 'mid' | 'late') => fx[k] *
+        (0.9 + 0.2 * ((k === 'early' ? ch.traits.early : k === 'late' ? ch.traits.scaling : (ch.traits.engage + ch.traits.objective + ch.traits.pick) / 3) / 10))
       const idx = (side === 'blue' ? 0 : 5) + i
       const confBase0 = clamp((a.mental - 70) / 80 + (setup.confidence?.[pl.id] ?? 0) * 0.8, -1, 1)
       parts.push({
         idx, side, role: ROLES[i], playerId: pl.id, ign: pl.ign, champId: ch.id, champName: ch.name,
-        fightSkill: sk(a.teamfight * 0.45 + a.mechanics * 0.3 + a.mental * 0.25) * (focus === 'objective' ? 0.98 : 1),
-        laneSkill: sk(a.laning * 0.5 + a.mechanics * 0.3 + a.mental * 0.2) * (focus === 'lane' ? 1.05 : focus === 'objective' ? 0.98 : 1),
-        macroSkill: sk(a.macro * 0.7 + a.mental * 0.3) * (focus === 'objective' ? 1.06 : 1) * (1 + (setup.coachEdge?.[side] ?? 0)),
-        champFit, form, consistency: a.consistency, aggression: a.aggression, mental: a.mental, macro: a.macro,
+        fightSkill: sk(a.teamfight * 0.45 + a.mechanics * 0.3 + a.mental * 0.25) * fx.fight,
+        laneSkill: sk(a.laning * 0.5 + a.mechanics * 0.3 + a.mental * 0.2) * fx.lane,
+        macroSkill: sk(a.macro * 0.7 + a.mental * 0.3) * fx.macro * (1 + (setup.coachEdge?.[side] ?? 0)),
+        champFit, form, consistency: a.consistency, aggression: clamp(a.aggression + fx.aggr, 1, 99), mental: a.mental, macro: a.macro,
         csm, build, items: [], bought: 0, core: 0, nextBack: 270 + rng.range(0, 60), spells, quirk,
         laneEdge: laneEdge(ch.id, setup[side === 'blue' ? 'red' : 'blue'].slots[i].champId, ROLES[i]),
         early: phase('early'), mid: phase('mid'), late: phase('late'),
-        dmgW: ROLE_DMG[ROLES[i]] * (0.85 + ch.traits.burst * 0.03 + ch.traits.scaling * 0.01), splitPush: ch.traits.splitPush,
+        dmgW: ROLE_DMG[ROLES[i]] * (0.85 + ch.traits.burst * 0.03 + ch.traits.scaling * 0.01), splitPush: clamp(ch.traits.splitPush + fx.split, 0, 10),
         gold: 500, xp: 0, kills: 0, deaths: 0, assists: 0, cs: 0, dmgDealt: 0, dmgTaken: 0, vision: 0,
         respawnAt: 0, streak: 0, pos: [...BASE[side]] as XY, home: HOME[ROLES[i]],
         conf: confBase0, confBase: confBase0,
@@ -164,6 +177,17 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
   const comp = {
     blue: analyzeComp(setup.blue.slots.map((s) => s.champId)),
     red: analyzeComp(setup.red.slots.map((s) => s.champId)),
+  }
+
+  // team concept = what the five styles add up to (or the manager's override); the two concepts interact (cycle + early/late profile)
+  const plans = Object.fromEntries((['blue', 'red'] as Side[]).map((sd) => {
+    const base = conceptOf(setup[sd].slots.map((x) => styles[x.playerId] ?? 'default'), setup[sd].slots.map((x) => x.champId))
+    return [sd, setup.concept?.[sd] ? { concept: setup.concept[sd]!, coherence: base.concept === setup.concept[sd] ? base.coherence : Math.min(base.coherence, 0.4) } : base]
+  })) as Record<Side, TeamPlan>
+  const cfx = (k: keyof (typeof CONCEPT_FX)['early']) => (CONCEPT_FX[plans.blue.concept][k] + CONCEPT_FX[plans.red.concept][k]) / 2 // both teams shape the game's events
+  const teamPhase = (sd: Side, now: number) => {
+    const m = now / 60, we = clamp((14 - m) / 10, 0, 1), wl = clamp((m - 18) / 12, 0, 1), f = CONCEPT_FX[plans[sd].concept]
+    return 1 + (f.early - 1) * we + (f.late - 1) * wl
   }
 
   // a team simply has a good or a bad day (+-3% in fights); its own stream keeps the main sequence unchanged
@@ -233,7 +257,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
     const m = now / 60, we = clamp((14 - m) / 10, 0, 1), wl = clamp((m - 18) / 12, 0, 1), ag = (p.aggression - 60) / 40
     const base = kind === 'fight' ? Math.pow(p.fightSkill, 1 - 0.5 * we) * Math.pow(p.laneSkill, 0.5 * we) : p.laneSkill
     const agF = 1 + 0.07 * ag * we - 0.03 * ag * wl
-    return base * agF * (1 + 0.02 * clamp(p.conf, -1.5, 1.5)) * p.champFit * p.form * phaseOf(p, now) * gf * lane * itemF
+    return base * agF * (1 + 0.02 * clamp(p.conf, -1.5, 1.5)) * p.champFit * p.form * phaseOf(p, now) * teamPhase(p.side, now) * gf * lane * itemF
   }
   // champions that win together (pro duo stats): at most +-2% fight strength
   const synBonus = Object.fromEntries((['blue', 'red'] as Side[]).map((sd) => {
@@ -265,7 +289,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       if (kind === 'siege') return 1 + 0.015 * (a.poke - b.poke) + 0.006 * (a.engage - b.engage)
       return 1 + 0.016 * (a.pick - b.pick) + 0.006 * (a.burst - b.burst) // skirmish / gank
     }
-    const strSide = (s: Side, ps: P[], o: Side) => ps.reduce((a, p) => a + strength(p, now, 'fight'), 0) * buff(s, now) * eng(s, o) * dmgBalancePenalty(s, now) * (1 + synBonus[s]) * dayForm[s]
+    const strSide = (s: Side, ps: P[], o: Side) => ps.reduce((a, p) => a + strength(p, now, 'fight'), 0) * buff(s, now) * eng(s, o) * dmgBalancePenalty(s, now) * (1 + synBonus[s]) * dayForm[s] * planFactor(plans[s], plans[o]) * (kind === 'teamfight' || kind === 'objective' ? CONCEPT_FX[plans[s].concept].fight : 1)
     const noise = (ps: P[]) => Math.exp(rng.gauss() * 0.09 * (1 + (100 - ps.reduce((a, p) => a + p.consistency, 0) / ps.length) / 120))
     const A = strSide('blue', bluePs, 'red') * noise(bluePs)
     const B = strSide('red', redPs, 'blue') * noise(redPs)
@@ -591,9 +615,9 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
     const nEvents = rng.chance(m < 4 ? 0.012 : m < 10 ? 0.034 : m < 20 ? 0.04 : 0.033) ? 1 : 0
     for (let k = 0; k < nEvents && !winner; k++) event(now + rng.range(0, 8))
     // planned objective check every tick once up
-    if (!winner && objectiveAvailable(now) && rng.chance(m < 9 ? 0.09 : 0.22)) contestObjective(now + rng.range(0, 6))
+    if (!winner && objectiveAvailable(now) && rng.chance((m < 9 ? 0.09 : 0.22) * cfx('objective'))) contestObjective(now + rng.range(0, 6))
     const pushing = inhibIsDown('blue', now) || inhibIsDown('red', now) || (!!baronBuff && now < baronBuff.until)
-    if (!winner && m > 14 && rng.chance(pushing ? 0.11 + Math.min(0.1, Math.max(0, m - 26) * 0.012) : 0.02)) siege(now + rng.range(0, 8))
+    if (!winner && m > 14 && rng.chance((pushing ? 0.11 + Math.min(0.1, Math.max(0, m - 26) * 0.012) : 0.02) * cfx('siege'))) siege(now + rng.range(0, 8))
     if (!winner && m > 9 && rng.chance(m < 22 ? 0.12 : 0.1)) pressure(now + rng.range(0, 8))
   }
 
@@ -605,12 +629,12 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
     const leadMental = side$(lead).reduce((a, p) => a + p.mental, 0) / 5
     const w = {
       solo: m < 14 ? 0.8 : 0.15,
-      gank: m >= 3.2 && m < 22 ? 1.4 : 0.2,
+      gank: (m >= 3.2 && m < 22 ? 1.4 : 0.2) * cfx('gank'),
       skirmish: m >= 6 ? 1.0 : 0.2,
-      fight: m >= 11 ? 0.8 + 0.12 * Math.min(10, (comp.blue.traits.engage + comp.red.traits.engage) / 2) : 0,
-      split: m >= 12 ? 0.35 * ((comp.blue.traits.splitPush + comp.red.traits.splitPush) / 8) : 0,
+      fight: m >= 11 ? (0.8 + 0.12 * Math.min(10, (comp.blue.traits.engage + comp.red.traits.engage) / 2)) * cfx('fight') : 0,
+      split: m >= 12 ? 0.35 * ((comp.blue.traits.splitPush + comp.red.traits.splitPush) / 8) * cfx('split') : 0,
       throwFight: m >= 16 && Math.max(gB0, gR0) > Math.min(gB0, gR0) * 1.1 ? 1.0 * clamp(1 + (68 - leadMental) / 25, 0.4, 2.2) * clamp(1 + (60 - side$(lead).reduce((x, p) => x + p.consistency, 0) / 5) / 80, 0.7, 1.4) : 0,
-      backdoor: m >= 22 ? 0.9 * ((comp.blue.traits.splitPush + comp.red.traits.splitPush) / 10) : 0,
+      backdoor: m >= 22 ? 0.9 * ((comp.blue.traits.splitPush + comp.red.traits.splitPush) / 10) * cfx('split') : 0,
     }
     const entries = Object.entries(w) as [keyof typeof w, number][]
     let r = rng.next() * entries.reduce((a, [, v]) => a + v, 0), kind = entries[0][0]
@@ -820,7 +844,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
     const kda = (p.kills * 1.0 + p.assists * 0.6) / Math.max(1, p.deaths)
     const score = kda * 1.2 + kp * 3 + dmgShare * 6 + (winner === p.side ? 2.5 : 0) + p.vision * 0.01
     return {
-      idx: p.idx, side: p.side, role: p.role, playerId: p.playerId, ign: p.ign, champId: p.champId, items: [...p.items], spells: [p.spells[0], p.spells[1]], quirk: p.quirk ?? undefined,
+      idx: p.idx, side: p.side, role: p.role, playerId: p.playerId, ign: p.ign, champId: p.champId, items: [...p.items], spells: [p.spells[0], p.spells[1]], quirk: p.quirk ?? undefined, confidence: Math.round(p.confBase * 100) / 100, style: styles[p.playerId],
       kills: p.kills, deaths: p.deaths, assists: p.assists, cs: Math.round(p.cs), gold: Math.round(p.gold), level: level(p),
       dmgDealt: Math.round(p.dmgDealt), dmgTaken: Math.round(p.dmgTaken), vision: Math.round(p.vision),
       killParticipation: kp, dmgShare, goldShare: p.gold / tg[p.side], score,
@@ -832,6 +856,6 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
   return {
     winner, duration: t, seed: setup.seed, patchId: patch.id,
     blueTeamId: setup.blue.teamId, redTeamId: setup.red.teamId,
-    frames, events, parts: results, mvp, dragonTypes: dragonLog, dragonOrder: [...dragonKinds], comp,
+    frames, events, parts: results, mvp, dragonTypes: dragonLog, dragonOrder: [...dragonKinds], comp, plans, styles,
   }
 }

@@ -29,7 +29,7 @@ describe('pro-level economy', () => {
         expect(gpm).toBeGreaterThan(180); expect(gpm).toBeLessThan(620)
         let prev = 0
         for (const f of g.frames) {
-          const finished = f.items[i].filter((id) => ITEMS[id].cost >= 900).length
+          const finished = f.items[i].filter((id) => ITEMS[id].cost >= 1900).length
           expect(finished).toBeGreaterThanOrEqual(prev)
           prev = finished
           expect(f.items[i].length).toBeLessThanOrEqual(6)

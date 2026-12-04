@@ -1,11 +1,13 @@
 import { INTL_PLAYERS, PLAYERS, TEAM_BY_ID } from '../data'
 import { aiChoose } from '../ai/draftAI'
+import { chooseTactics } from '../ai/tacticsAI'
+import type { Style } from './tactics'
 import { DRAFT_ORDER, applyAction, isDone, lockAfterGame, finalPlayers, newDraft, type DraftState } from './draft'
 import { applyGame, readinessMap, type CondMap } from './condition'
 import { coachEdge } from './coach'
 import { simulateMatch, type MatchResult, type MatchSetup, type PartResult } from './matchSim'
 import { Rng } from './rng'
-import type { Patch, Player, Side } from '../types'
+import { ROLES, type Patch, type Player, type Side } from '../types'
 
 export const rosterOf = (teamId: string): Player[] => (TEAM_BY_ID[teamId]?.region && TEAM_BY_ID[teamId].region !== 'LCK' ? INTL_PLAYERS : PLAYERS).filter((p) => p.team === teamId)
 
@@ -31,7 +33,7 @@ export function aiDraftStep(d: DraftState, blueId: string, redId: string, patch:
   return applyAction(d, aiChoose({ d, side, patch, rng, mine, theirs }))
 }
 
-export interface SetupExtras { condition?: Record<string, number>; focus?: MatchSetup['focus']; growth?: MatchSetup['growth']; coachEdge?: MatchSetup['coachEdge'] }
+export interface SetupExtras { tactics?: Record<string, Style>; concept?: MatchSetup['concept']; confidence?: Record<string, number>; condition?: Record<string, number>; focus?: MatchSetup['focus']; growth?: MatchSetup['growth']; coachEdge?: MatchSetup['coachEdge'] }
 
 export function setupFromDraft(blueId: string, redId: string, d: DraftState, patch: Patch, seed: number, extras: SetupExtras = {}): MatchSetup {
   // slots in role order (TOP..SUP); who plays which champion comes from slotPlayers (optimal unless the user swapped)
@@ -39,7 +41,18 @@ export function setupFromDraft(blueId: string, redId: string, d: DraftState, pat
     const roster = rosterOf(t), who = finalPlayers(d, side, roster)
     return roster.map((p) => ({ playerId: p.id, champId: picks[who.indexOf(p)] }))
   }
-  return { blue: { teamId: blueId, slots: slots(blueId, 'blue', d.picks.blue) }, red: { teamId: redId, slots: slots(redId, 'red', d.picks.red) }, patch, seed, coachEdge: { blue: coachEdge(blueId), red: coachEdge(redId) }, ...extras }
+  const blue = { teamId: blueId, slots: slots(blueId, 'blue', d.picks.blue) }, red = { teamId: redId, slots: slots(redId, 'red', d.picks.red) }
+  // styles the manager set are kept; every player without one gets the AI's choice (the opponent, and both teams in auto-simulated games)
+  const tactics: Record<string, Style> = { ...extras.tactics }
+  for (const [id, f] of Object.entries(extras.focus ?? {})) tactics[id] ??= f // the locker-room instruction counts as the player's style
+  const view = (t: typeof blue) => t.slots.map((x, i) => ({ playerId: x.playerId, champId: x.champId, role: ROLES[i] }))
+  ;([['blue', blue, red], ['red', red, blue]] as const).forEach(([sd, me, foe], k) => {
+    if (me.slots.every((x) => tactics[x.playerId])) return
+    const ai = chooseTactics(me.teamId, view(me), view(foe), new Rng(seed * 131 + k * 17 + 5))
+    for (const x of me.slots) tactics[x.playerId] ??= ai[x.playerId]
+    void sd
+  })
+  return { blue, red, patch, seed, coachEdge: { blue: coachEdge(blueId), red: coachEdge(redId) }, ...extras, tactics }
 }
 
 /** Fully automatic game (both drafts by AI). Used for matches the user does not play. */
