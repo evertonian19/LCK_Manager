@@ -25,6 +25,7 @@
     "sync-draft-patterns": "tsx scripts/data/draft-patterns.ts",
     "draft-report": "tsx scripts/draft-report.ts",
     "calibrate-sim": "tsx scripts/calibrate-sim.ts",
+    "rare-report": "tsx scripts/rare-report.ts",
     "calibrate-skill": "tsx scripts/calibrate-skill.ts",
     "audit-ratings": "tsx scripts/data/audit.ts",
     "fetch-games": "tsx scripts/data/fetch-games.ts",

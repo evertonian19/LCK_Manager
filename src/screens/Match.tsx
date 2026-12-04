@@ -70,7 +70,7 @@ export function MatchScreen() {
         else if (isBanner(e)) pick = e
       }
       if (pick) {
-        setBanner({ key: evPtr.current, text: pick.text, side: pick.side, epic: ['baron', 'elder', 'nexus', 'inhib', 'steal'].includes(pick.type) })
+        setBanner({ key: evPtr.current, text: pick.text, side: pick.side, epic: ['baron', 'elder', 'nexus', 'inhib', 'steal'].includes(pick.type) || ['throw', 'smite', 'laststand', 'outplay', 'multikill'].includes(pick.rare ?? '') })
       }
       if (now - lastUi > 200) { lastUi = now; force((x) => x + 1) }
       raf = requestAnimationFrame(loop)

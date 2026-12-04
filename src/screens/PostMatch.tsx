@@ -8,6 +8,7 @@ import { applyGame, condOf } from '../engine/condition'
 import { MOOD_COLOR, commentOf, matchRating, moodOf, personalityOf } from '../engine/psyche'
 import { PLAYER_BY_ID } from '../data'
 import { KillMap } from '../components/KillMap'
+import { RARE_LABEL } from '../engine/rareCases'
 import { useGame } from '../store/gameStore'
 import '../styles/postmatch.css'
 
@@ -27,6 +28,14 @@ export function PostMatch() {
   const rating = (i: number) => matchRating(r.parts[i], r.parts, r.mvp)
   const mySide = userTeam === r.blueTeamId ? 'blue' : userTeam === r.redTeamId ? 'red' : null
   const after = applyGame(condition, r.parts, r.winner, r.duration / 60)
+  // highlights: first blood, triple kills or better, the first three shutdowns and every rare scene, in time order
+  let shutdowns = 0
+  const moments = r.events.filter((e) => {
+    if (!e.rare) return false
+    if (e.rare === 'shutdown') return ++shutdowns <= 3
+    return true
+  }).sort((a, b) => a.t - b.t)
+  const tagsOf = (idx: number) => r.events.filter((e) => e.rare && e.rare !== 'firstblood' && e.rare !== 'shutdown' && e.killer === idx).map((e) => RARE_LABEL[e.rare!])
   const rc = (v: number) => (v >= 8 ? '#3ee0d1' : v >= 7 ? '#7bd88f' : v >= 6 ? '#e0bf7a' : '#ff8a91')
 
   const rows = (side: 'blue' | 'red') => r.parts.filter((p) => p.side === side).map((p) => (
@@ -64,6 +73,16 @@ export function PostMatch() {
           <b>{COMP_LABEL[r.comp.blue.type]}</b><span className="text-zinc-500">조합</span><b>{COMP_LABEL[r.comp.red.type]}</b>
         </div>
       </Card>
+      {moments.length > 0 && (
+        <Card title="하이라이트 · 희귀 장면">
+          <ul className="space-y-1 text-sm">
+            {moments.map((e, i) => (
+              <li key={i} className="flex gap-3"><span className="w-12 shrink-0 text-right text-zinc-500">{fmtDur(e.t)}</span>
+                <span className={e.side === 'blue' ? 'text-sky-300' : 'text-red-300'}>{e.rare === 'firstblood' ? `🩸 퍼스트 블러드 - ${e.text}` : e.text}</span></li>
+            ))}
+          </ul>
+        </Card>
+      )}
       {mySide && (
         <Card title="우리 선수 평점 · 심리 상태">
           <div className="grid gap-3 sm:grid-cols-5">
@@ -78,6 +97,7 @@ export function PostMatch() {
                   <span className="rate-mood" style={{ color: MOOD_COLOR[mood], borderColor: MOOD_COLOR[mood] }}>{mood}</span>
                   <small className={dm >= 0 ? 'up' : 'down'}>사기 {dm >= 0 ? '▲' : '▼'} {Math.abs(dm).toFixed(1)}{pers ? ` · ${pers.label}` : ''}</small>
                   <p>{commentOf(p, v)}</p>
+                  {tagsOf(p.idx).length > 0 && <small title={tagsOf(p.idx).map((t) => t.name).join(', ')}>{tagsOf(p.idx).map((t) => t.icon).join(' ')}</small>}
                 </div>
               )
             })}

@@ -56,7 +56,7 @@ describe('eccentricity', () => {
     const rate = quirky.length / parts.length
     expect(rate).toBeGreaterThan(0.01); expect(rate).toBeLessThan(0.2)
     for (const p of parts) { expect(p.spells!.every((s) => s in SPELLS)).toBe(true); expect(p.spells![0] === 'Flash' || p.spells![1] === 'Flash' || p.spells![0] === 'Ghost').toBe(true) }
-    for (const g of games) expect(g.events.filter((x) => x.type === 'quirk').length).toBe(g.parts.filter((p) => p.quirk).length)
+    for (const g of games) expect(g.events.filter((x) => x.type === 'quirk' && !x.rare).length).toBe(g.parts.filter((p) => p.quirk).length)
     for (const p of parts) for (const id of p.items ?? []) expect(ITEMS[id]).toBeTruthy()
   }, 120000)
   it('spells and quirks do not depend on condition (the lineup preview stays valid)', () => {

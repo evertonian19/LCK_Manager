@@ -10,6 +10,7 @@ import { eccentricityOf } from './rookies'
 import { DEFAULT_SPELLS, pickAltSpells, spellText, type SpellPair } from './spells'
 import { metaFit, tierPower } from './meta'
 import { Rng } from './rng'
+import { RARE, propensity, behaviourOf, type RareKind } from './rareCases'
 import { CONCEPT_FX, STYLE_FX, conceptOf, planFactor, type Concept, type Style, type TeamPlan } from './tactics'
 
 // ---------- public types ----------
@@ -39,6 +40,8 @@ export type EventType = 'kill' | 'fight' | 'dragon' | 'grubs' | 'herald' | 'baro
 export interface GameEvent {
   t: number; type: EventType; side: Side; x: number; y: number; text: string
   killer?: number; victim?: number; assists?: number[]; lane?: Lane; big?: boolean
+  /** A rare situation (see rareCases.ts): shown as a highlight after the game. */
+  rare?: RareKind
 }
 export interface Frame {
   t: number
@@ -94,6 +97,10 @@ interface P {
   csm: number                  // this player's creep score per minute over a whole game (role norm blended with his real record)
   build: number[]; items: number[]; bought: number; core: number; nextBack: number
   spells: SpellPair; quirk: string | null
+  /** Rare-situation inputs: mechanics, personality (0-100), eccentricity, real-stat propensities, spell flags, tilt state. */
+  mech: number; temper: number; resilience: number; ambition: number; ecc: number; prop: { solo: number; fb: number; fbVictim: number }
+  tp: boolean; ignite: boolean; exhaust: boolean; ghost: boolean; cleanse: boolean
+  tiltUntil: number; deathTimes: number[]; cvMul: number
 }
 
 const DRAGON_TYPES = ['화염', '대지', '바다', '바람', '마법공학', '화학공학']
@@ -155,6 +162,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
 
   // --- build participants ---
   const parts: P[] = []
+  const dayEvents: { idx: number; kind: RareKind }[] = []
   const styles: Record<string, Style> = {}
   for (const side of ['blue', 'red'] as Side[]) {
     setup[side].slots.forEach((slot, i) => {
@@ -180,12 +188,19 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       // Own RNG stream so the main simulation sequence is unaffected.
       let spells: SpellPair = DEFAULT_SPELLS[ROLES[i]], quirk: string | null = null
       const qr = new Rng(setup.seed * 7919 + (side === 'blue' ? 0 : 5) + i * 131)
-      if (qr.chance(0.01 + (eccentricityOf({ ign: pl.ign, eccentricity: pl.eccentricity, attrs: a }) / 99) * 0.08)) {
+      const ecc = eccentricityOf({ ign: pl.ign, eccentricity: pl.eccentricity, attrs: a })
+      if (qr.chance(0.01 + (ecc / 99) * 0.08)) {
         if (ROLES[i] !== 'JGL' && qr.chance(0.5)) { spells = pickAltSpells(ROLES[i], qr); quirk = `소환사 주문 ${spellText(spells)}` }
         else if (ROLES[i] === 'JGL' && qr.chance(0.35)) { spells = pickAltSpells('JGL', qr); quirk = `소환사 주문 ${spellText(spells)}` }
         else { const std = build; build = altBuildFor(ch, ROLES[i], qr.int(0, 5)); quirk = `비주류 아이템 빌드(${itemName(build.find((id) => !std.includes(id)) ?? build[0])} 선택)` }
         champFit *= 1 + qr.gauss() * 0.02 - 0.004
       }
+      // a day when the comfort pick clicks (+6%) or nothing works (-6%, more often when inconsistent); own stream, paired so the average stays put
+      const ar = new Rng(setup.seed * 4421 + (side === 'blue' ? 0 : 5) * 53 + i * 29 + 3)
+      const beh = behaviourOf({ ign: pl.ign, attrs: a, traitBias: pl.traitBias })
+      let dayMul = 1, dayRare: RareKind | null = null
+      if (mastery >= 78 && ar.chance(RARE.awake)) { dayMul = 1 + RARE.formFx; dayRare = 'awake' }
+      else if (ar.chance(RARE.slump * (1 + clamp((70 - a.consistency) / 40, -0.5, 1)))) { dayMul = 1 - RARE.formFx; dayRare = 'slump' }
       const style: Style = setup.tactics?.[pl.id] ?? (setup.focus?.[pl.id] === 'lane' ? 'lane' : setup.focus?.[pl.id] === 'objective' ? 'objective' : 'default')
       const fx = STYLE_FX[style]
       styles[pl.id] = style
@@ -198,7 +213,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
         fightSkill: sk(a.teamfight * 0.45 + a.mechanics * 0.3 + a.mental * 0.25) * fx.fight,
         laneSkill: sk(a.laning * 0.5 + a.mechanics * 0.3 + a.mental * 0.2) * fx.lane,
         macroSkill: sk(a.macro * 0.7 + a.mental * 0.3) * fx.macro * (1 + (setup.coachEdge?.[side] ?? 0)),
-        champFit, form, consistency: a.consistency, aggression: clamp(a.aggression + fx.aggr, 1, 99), mental: a.mental, macro: a.macro,
+        champFit, form: form * dayMul, consistency: a.consistency, aggression: clamp(a.aggression + fx.aggr, 1, 99), mental: a.mental, macro: a.macro,
         csm, build, items: [], bought: 0, core: 0, nextBack: 270 + rng.range(0, 60), spells, quirk,
         laneEdge: laneEdge(ch.id, setup[side === 'blue' ? 'red' : 'blue'].slots[i].champId, ROLES[i]),
         early: phase('early'), mid: phase('mid'), late: phase('late'),
@@ -206,7 +221,11 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
         gold: 500, xp: 0, kills: 0, deaths: 0, assists: 0, cs: 0, dmgDealt: 0, dmgTaken: 0, vision: 0,
         respawnAt: 0, streak: 0, pos: [...BASE[side]] as XY, home: HOME[ROLES[i]],
         conf: confBase0, confBase: confBase0,
+        mech: a.mechanics, temper: beh.temper, resilience: beh.resilience, ambition: beh.ambition, ecc, prop: propensity(pl),
+        tp: spells.includes('Teleport'), ignite: spells.includes('Ignite'), exhaust: spells.includes('Exhaust'), ghost: spells.includes('Ghost'), cleanse: spells.includes('Cleanse'),
+        tiltUntil: 0, deathTimes: [], cvMul: 1,
       })
+      if (dayRare) dayEvents.push({ idx, kind: dayRare })
     })
   }
   const side$ = (s: Side) => parts.filter((p) => p.side === s)
@@ -227,8 +246,14 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
   }
 
   // a team simply has a good or a bad day (+-3% in fights); its own stream keeps the main sequence unchanged
+  const rare = new Rng(setup.seed * 104729 + 13) // every rare situation draws from this stream, never from the main one
   const dayRng = new Rng(setup.seed * 6007 + 11)
   const dayForm: Record<Side, number> = { blue: Math.exp(dayRng.gauss() * TEMPO.dayK), red: Math.exp(dayRng.gauss() * TEMPO.dayK) }
+
+  // --- state of the rare situations ---
+  let invadeChecked = false, invadeDone = false
+  const revenge: { at: number; a: P; b: P; lane: Lane }[] = []
+  const freezes: ({ start: number; said: boolean } | null)[] = [0, 1, 2].map(() => (rare.chance(RARE.freeze) ? { start: 240 + rare.next() * 480, said: false } : null))
 
   // --- world state ---
   const towerDown = { blue: [0, 0, 0], red: [0, 0, 0] }          // towers lost per lane by side
@@ -263,6 +288,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
   const sideName = (s: Side) => (s === 'blue' ? '블루' : '레드')
   const teamName = (s: Side) => TEAM_BY_ID[setup[s].teamId]?.short ?? sideName(s)
   const push = (e: GameEvent) => events.push(e)
+  for (const d of dayEvents) { const p = parts[d.idx]; push({ t: 1, type: 'quirk', side: p.side, x: BASE[p.side][0], y: BASE[p.side][1], killer: p.idx, rare: d.kind, text: d.kind === 'awake' ? `🔥 ${p.ign}, ${p.champName}(으)로 각성한 날` : `🥶 ${p.ign}, 오늘은 손이 안 풀린다` }) }
   for (const p of parts) if (p.quirk) push({ t: 1, type: 'quirk', side: p.side, x: BASE[p.side][0], y: BASE[p.side][1], killer: p.idx, text: `🤪 기행! ${p.ign}, ${p.quirk}` })
 
   // team-wide buff multiplier (dragons, soul, baron, elder)
@@ -292,8 +318,8 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
     // early skirmishes are won by laning skill, late fights by teamfighting; aggression helps early (first blood) and costs late
     const m = now / 60, we = clamp((14 - m) / 10, 0, 1), wl = clamp((m - 18) / 12, 0, 1), ag = (p.aggression - 60) / 40
     const base = kind === 'fight' ? Math.pow(p.fightSkill, 1 - 0.5 * we) * Math.pow(p.laneSkill, 0.5 * we) : p.laneSkill
-    const agF = 1 + 0.07 * ag * we - 0.03 * ag * wl
-    return base * agF * (1 + 0.02 * clamp(p.conf, -1.5, 1.5)) * p.champFit * p.form * phaseOf(p, now) * teamPhase(p.side, now) * gf * lane * itemF
+    const agF = 1 + 0.11 * ag * we - 0.035 * ag * wl
+    return base * agF * (1 + 0.02 * clamp(p.conf, -1.5, 1.5)) * p.champFit * p.form * phaseOf(p, now) * teamPhase(p.side, now) * gf * lane * itemF * (now < p.tiltUntil ? RARE.tiltFx : 1) * p.cvMul
   }
   // champions that win together (pro duo stats): at most +-2% fight strength
   const synBonus = Object.fromEntries((['blue', 'red'] as Side[]).map((sd) => {
@@ -317,15 +343,56 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
     if (tag === 'dive') return rng.pick([`${nm(k)}, 타워 다이브로 ${nm(v)} 처치`, `${nm(v)}이(가) 타워 밑에서 ${nm(k)}에게 잡힘`])
     return rng.pick([`${nm(k)}이(가) ${nm(v)}을(를) 처치`, `${nm(k)}, ${nm(v)} 처치`, `${nm(v)}이(가) ${nm(k)}에게 쓰러짐`])
   }
+  // ---- rare situations that follow a kill: multi-kills, shutdowns, tilt after quick deaths (own stream; effects only through tiltUntil) ----
+  const multi = new Map<number, { t: number; n: number }>()
+  const MULTI = ['', '', '더블킬', '트리플킬', '쿼드라킬', '펜타킬']
+  function rareAfterKill(killer: P, v: P, at: number, hadStreak: number, gold: number, killerSide: Side, site: XY) {
+    const m = multi.get(killer.idx), n = m && at - m.t <= 10 ? m.n + 1 : 1
+    multi.set(killer.idx, { t: at, n })
+    if (n >= 3) push({ t: at + 0.5, type: 'fight', side: killerSide, x: site[0], y: site[1], big: true, rare: 'multikill', killer: killer.idx, text: `💥 ${nm(killer)}, ${MULTI[Math.min(5, n)]}!` })
+    if (hadStreak >= 4) push({ t: at + 0.6, type: 'fight', side: killerSide, x: site[0], y: site[1], big: true, rare: 'shutdown', killer: killer.idx, victim: v.idx, text: `💰 ${nm(killer)}, ${nm(v)} 현상금 셧다운 (+${gold}골드)` })
+    v.deathTimes.push(at)
+    const recent = v.deathTimes.filter((x) => x > at - 240).length
+    if (recent >= 2 && at > v.tiltUntil && rare.chance(RARE.tiltBase * (v.temper / 55) * clamp(1.35 - v.resilience / 100, 0.35, 1.2))) {
+      v.tiltUntil = at + 240
+      push({ t: at + 1, type: 'fight', side: v.side, x: BASE[v.side][0], y: BASE[v.side][1], rare: 'tilt', killer: v.idx, text: `💢 ${nm(v)}, 연속 데스로 멘탈이 흔들린다` })
+    }
+  }
+  /** Per-player strength multipliers for the fight being resolved (rare situations set them just before the call; resolveFight clears them). */
+  let mods: Map<P, number> | null = null
+  let curObj: string | null = null // the objective an 'objective' fight is for
+  const addMod = (p: P, f: number) => { mods ??= new Map(); mods.set(p, (mods.get(p) ?? 1) * f) }
   function resolveFight(bluePs: P[], redPs: P[], kind: 'skirmish' | 'teamfight' | 'gank' | 'objective' | 'siege', site: XY, now: number, lane?: Lane, tag?: 'dive'): FightOut | null {
+    const out = resolveFightCore(bluePs, redPs, kind, site, now, lane, tag)
+    mods = null
+    return out
+  }
+  function resolveFightCore(bluePs: P[], redPs: P[], kind: 'skirmish' | 'teamfight' | 'gank' | 'objective' | 'siege', site: XY, now: number, lane?: Lane, tag?: 'dive'): FightOut | null {
     if (!bluePs.length || !redPs.length) return null
+    // rare: a top laner's teleport flank in a big fight; clutch and choke players in the baron / elder fight (rolled on the rare stream, paired so the average holds)
+    if ((kind === 'teamfight' && now >= 840) || kind === 'objective') {
+      for (const p of [...bluePs, ...redPs]) {
+        if (p.role === 'TOP' && p.tp && now >= 840 && rare.chance(RARE.tpFlank * clamp(1 + (p.macro - 60) / 60, 0.4, 2))) {
+          addMod(p, 1.4)
+          push({ t: now, type: 'fight', side: p.side, x: site[0], y: site[1], rare: 'tp', killer: p.idx, text: `🌀 ${nm(p)}, 텔레포트로 측면을 파고든다` })
+        }
+      }
+    }
+    if (kind === 'objective' && (curObj === 'baron' || curObj === 'elder')) {
+      for (const p of [...bluePs, ...redPs]) {
+        const pc = RARE.clutch * clamp(1 + (p.mental - 60) / 60 + (p.ambition - 50) / 200, 0.2, 2.4), pk = RARE.choke * clamp(1 - (p.resilience - 50) / 70, 0.3, 2.2)
+        const u = rare.next()
+        if (u < pc) { addMod(p, 1 + RARE.clutchFx); push({ t: now, type: 'fight', side: p.side, x: site[0], y: site[1], rare: 'clutch', killer: p.idx, text: `🧊 ${nm(p)}, 결정적인 순간에 침착하다` }) }
+        else if (u < pc + pk) { addMod(p, 1 - RARE.clutchFx); push({ t: now, type: 'fight', side: p.side, x: site[0], y: site[1], rare: 'choke', killer: p.idx, text: `😰 ${nm(p)}, 큰 교전에서 긴장한다` }) }
+      }
+    }
     const eng = (s: Side, o: Side) => {
       const a = comp[s].traits, b = comp[o].traits
       if (kind === 'teamfight' || kind === 'objective') return 1 + 0.012 * (a.engage - b.engage) + 0.007 * (a.peel - b.peel) + typeMatchup(comp[s].type, comp[o].type) * 0.6
       if (kind === 'siege') return 1 + 0.015 * (a.poke - b.poke) + 0.006 * (a.engage - b.engage)
       return 1 + 0.016 * (a.pick - b.pick) + 0.006 * (a.burst - b.burst) // skirmish / gank
     }
-    const strSide = (s: Side, ps: P[], o: Side) => ps.reduce((a, p) => a + strength(p, now, 'fight'), 0) * buff(s, now) * eng(s, o) * dmgBalancePenalty(s, now) * (1 + synBonus[s]) * dayForm[s] * planFactor(plans[s], plans[o]) * (kind === 'teamfight' || kind === 'objective' ? CONCEPT_FX[plans[s].concept].fight : 1)
+    const strSide = (s: Side, ps: P[], o: Side) => ps.reduce((a, p) => a + strength(p, now, 'fight') * (mods?.get(p) ?? 1), 0) * buff(s, now) * eng(s, o) * dmgBalancePenalty(s, now) * (1 + synBonus[s]) * dayForm[s] * planFactor(plans[s], plans[o]) * (kind === 'teamfight' || kind === 'objective' ? CONCEPT_FX[plans[s].concept].fight : 1)
     const noise = (ps: P[]) => Math.exp(rng.gauss() * 0.09 * (1 + (100 - ps.reduce((a, p) => a + p.consistency, 0) / ps.length) / 120))
     const A = strSide('blue', bluePs, 'red') * noise(bluePs)
     const B = strSide('red', redPs, 'blue') * noise(redPs)
@@ -343,13 +410,21 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       const pool = [...group], out: P[] = []
       while (out.length < n && pool.length) {
         // aggressive players over-extend: a bit more likely to be the one who dies
-        const wts = pool.map((p) => (p.role === 'ADC' ? 1.3 : p.role === 'MID' ? 1.25 : p.role === 'SUP' ? 1 : p.role === 'JGL' ? 0.9 : 0.8) * (0.85 + p.aggression / 330) * rng.range(0.6, 1.4))
+        const wts = pool.map((p) => (p.role === 'ADC' ? 1.3 : p.role === 'MID' ? 1.25 : p.role === 'SUP' ? 1 : p.role === 'JGL' ? 0.9 : 0.8) * (0.85 + p.aggression / 330) * (now < p.tiltUntil ? RARE.tiltVictim : 1) * rng.range(0.6, 1.4))
         const i = wts.indexOf(Math.max(...wts))
         out.push(pool.splice(i, 1)[0])
       }
       return out
     }
     const deathsL = pickVictims(L, lossCount), deathsW = pickVictims(W, winLoss)
+    // rare: a loser with real mechanics outplays the fight and takes extra kills
+    let star: P | null = null
+    const cand0 = L.filter((p) => p.mech >= 82 && !deathsL.includes(p)).sort((a, b) => b.mech - a.mech)[0]
+    if (cand0 && !solo && kind !== 'gank' && deathsL.length >= 2 && rare.chance(RARE.outplay * clamp((cand0.mech - 78) / 15, 0.3, 1.5))) {
+      star = cand0
+      const extra = W.filter((p) => !deathsW.includes(p))
+      for (const x of extra.slice(0, Math.max(0, Math.min(2, W.length - 1 - deathsW.length)))) deathsW.push(x)
+    }
 
     // damage accounting
     const dmgPool = (victims: P[], survivors: P[]) => victims.reduce((a, p) => a + ehp(p) * 1.15, 0) + survivors.reduce((a, p) => a + ehp(p) * 0.3, 0)
@@ -369,14 +444,17 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
 
     // record kills in order, offset a few seconds apart
     let off = rng.range(0, 3)
-    const record = (victims: P[], killers: P[], killerSide: Side) => {
+    const record = (victims: P[], killers: P[], killerSide: Side, prefer?: P) => {
       for (const v of victims) {
         const kWts = killers.map((p) => p.dmgW * strength(p, now, 'fight') * (p.respawnAt <= now + off ? 1 : 0.2))
         const kSum = kWts.reduce((a, b) => a + b, 0)
         let r = rng.next() * kSum, ki = 0
         for (; ki < kWts.length - 1; ki++) { r -= kWts[ki]; if (r <= 0) break }
+        if (prefer && killers.includes(prefer)) ki = killers.indexOf(prefer)
         const killer = killers[ki]
         const assistants = killers.filter((p) => p !== killer && rng.chance(0.78))
+        const firstKill = cnt.kills.blue + cnt.kills.red === 0
+        const hadStreak = v.streak
         killer.kills++; killer.streak++; cnt.kills[killerSide]++
         const bounty = 300 + Math.min(500, v.streak * 100) + (v.gold > avgGold() * 1.25 ? 100 : 0)
         addGold(killer, bounty * 0.85 + 40)
@@ -388,13 +466,15 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
         v.respawnAt = now + off + respawnSec(v, now)
         push({
           t: now + off, type: 'kill', side: killerSide, x: site[0], y: site[1], lane, killer: killer.idx, victim: v.idx, assists: assistants.map((a) => a.idx),
-          text: killText(killer, v, solo && kind === 'skirmish', tag),
+          text: killText(killer, v, solo && kind === 'skirmish', tag), rare: firstKill ? 'firstblood' : undefined,
         })
+        rareAfterKill(killer, v, now + off, hadStreak, Math.round(bounty * 0.85 + 40), killerSide, site)
         off += rng.range(0.6, 2.8)
       }
     }
     record(deathsL, W, w)
-    record(deathsW, L, other(w))
+    record(deathsW, L, other(w), star ?? undefined)
+    if (star && deathsW.length >= 2) push({ t: now + off, type: 'fight', side: other(w), x: site[0], y: site[1], big: true, rare: 'outplay', killer: star.idx, text: `✨ ${nm(star)}, ${deathsW.length}킬 슈퍼플레이!` })
 
     if (deathsL.length + deathsW.length >= 3) {
       const ace = deathsL.length === L.length
@@ -462,12 +542,29 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
     const buffs = (baronBuff?.side === att && now < baronBuff.until ? 0.7 : 0) + (elderBuff?.side === att && now < elderBuff.until ? 0.9 : 0)
     const open = inhibUp[def].filter((u) => u > now).length
     const x = 1.45 * (deadEnemies - 2) + 0.3 * (alive(att, now).length - 3) + TEMPO.nxGold * goldLead(att) + buffs + 0.4 * (open - 1) + 0.8 * Math.log(closing(att, now) / closing(def, now)) + TEMPO.rsK * (respawnSec(side$(def)[0], now) - 40) + TEMPO.nxBias + TEMPO.nxT * lateness(now) // death timers grow with the game, so a late pick-off keeps the base open longer
-    if (!rng.chance((deadEnemies < 1 ? 0.1 : 1) / (1 + Math.exp(-x)))) return false
+    if (!rng.chance((deadEnemies < 1 ? 0.1 : 1) / (1 + Math.exp(-x)))) { lastStand(att, now); return false }
     winner = att
     cnt.towers[att] += 2 // the two nexus towers fall before the nexus
     for (const k of [0, 1]) push({ t: now + 2 + k * 2, type: 'tower', side: att, x: BASE[def][0], y: BASE[def][1], lane: 'MID', text: `${teamName(att)}, 넥서스 타워 파괴` })
     push({ t: now + 8, type: 'nexus', side: att, x: BASE[def][0], y: BASE[def][1], big: true, text: `${teamName(att)}, 넥서스 파괴! 승리` })
     return true
+  }
+
+  // rare: the defenders turn a failed nexus attempt into a counter-push (an ace of the attackers); once per game
+  let lastStandDone = false
+  function lastStand(att: Side, now: number) {
+    const def = other(att)
+    const aD = alive(def, now), aA = alive(att, now)
+    if (lastStandDone || winner || aD.length < 3 || aA.length < 2) return
+    const dm = aD.reduce((a, p) => a + p.mental + p.mech, 0) / aD.length / 2
+    if (!rare.chance(RARE.lastStand * clamp(1 + (dm - 60) / 40, 0.4, 2))) return
+    lastStandDone = true
+    for (const p of aD) addMod(p, 1.25)
+    const f = resolveFight(att === 'blue' ? aA : aD, att === 'blue' ? aD : aA, 'teamfight', BASE[def], now + 2)
+    if (f && f.winner === def && f.deathsL.length >= 2) {
+      push({ t: now + 8, type: 'fight', side: def, x: BASE[def][0], y: BASE[def][1], big: true, rare: 'laststand', text: `🛡 ${teamName(def)}, 넥서스 앞에서 한타 역전!` })
+      convert(def, f, undefined, now + 10)
+    }
   }
 
   // after a fight win: follow-up objective/tower conversion
@@ -562,16 +659,39 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       if (attAlive.length >= needed) { giveObjective(attacker, kind, now + 5, false); return true }
       return false
     }
+    // rare: a vision pick before the fight (the better-warded side catches one player: 5v4), and a leader that forces baron it should not take
+    const eyes = (sd: Side) => alive(sd, now).filter((p) => p.role === 'SUP' || p.role === 'JGL').reduce((a, p) => a + p.vision + 5, 0)
+    for (const sd of [attacker, other(attacker)] as Side[]) {
+      const ev = eyes(sd), eo = eyes(other(sd))
+      if (kind !== 'grubs' && ev > 0 && rare.chance(RARE.visionPick * clamp(ev / Math.max(1, eo), 0.5, 2))) {
+        const sup = alive(sd, now).find((p) => p.role === 'SUP') ?? alive(sd, now)[0]
+        const target = rare.pick(alive(other(sd), now).filter((p) => p.role !== 'JGL'))
+        if (sup && target) { addMod(target, 0.7); push({ t: now, type: 'fight', side: sd, x: pos[0], y: pos[1], rare: 'vision', killer: sup.idx, victim: target.idx, text: `👁 ${nm(sup)}의 시야 장악 - ${nm(target)} 끊겨 ${teamName(other(sd))} 5대4 구도` }) }
+        break
+      }
+    }
+    let threw = false
+    if (kind === 'baron' && goldLead(attacker) > 0.1) {
+      const mm = attAlive.reduce((a, p) => a + p.mental, 0) / Math.max(1, attAlive.length), cc = attAlive.reduce((a, p) => a + p.consistency, 0) / Math.max(1, attAlive.length)
+      if (rare.chance(RARE.bThrow * clamp(1 + (68 - mm) / 25, 0.4, 2.2) * clamp(1 + (60 - cc) / 80, 0.7, 1.4))) { threw = true; for (const p of attAlive) addMod(p, 0.86) }
+    }
+    curObj = kind
     const f = resolveFight(attacker === 'blue' ? attAlive : defenderAlive, attacker === 'blue' ? defenderAlive : attAlive,
       kind === 'grubs' || kind === 'herald' ? 'skirmish' : 'objective', sitePos(...pos), now)
+    curObj = null
     if (!f) return false
     const w = f.winner
+    if (threw && w !== attacker) push({ t: now + 7, type: 'fight', side: w, x: pos[0], y: pos[1], big: true, rare: 'throw', text: `🐍 ${teamName(attacker)}, 앞서고도 바론 스로우! ${teamName(w)} 역전의 발판` })
     if (kind === 'elder' && w !== attacker && teamGold(attacker) > teamGold(w) * 1.08) {
       push({ t: now + 7, type: 'fight', side: w, x: pos[0], y: pos[1], big: true, text: `${teamName(attacker)}, 장로 드래곤 스로우! ${teamName(w)}에게 역전 기회` })
     }
     const alW = alive(w, now + 8)
     if (alW.length >= 1) {
-      const stolen = w !== attacker && (kind === 'baron' || kind === 'elder' || kind === 'dragon') && rng.chance(0.07)
+      // smite duel: the side that lost the fight still takes it when its jungler out-smites the other (mechanics decide; flat 7% on average before)
+      const jw = parts.find((p) => p.side === w && p.role === 'JGL'), ja = parts.find((p) => p.side === attacker && p.role === 'JGL')
+      const pSteal = jw && ja ? clamp(RARE.stealBase * Math.exp(0.05 * (jw.mech - ja.mech) + 0.2 * (jw.prop.fb - ja.prop.fb)), RARE.stealMin, RARE.stealMax) : RARE.stealBase
+      const stolen = w !== attacker && (kind === 'baron' || kind === 'elder' || kind === 'dragon') && rare.chance(pSteal)
+      if (stolen && jw) push({ t: now + 8, type: 'fight', side: w, x: pos[0], y: pos[1], big: true, rare: 'smite', killer: jw.idx, text: `🎯 ${nm(jw)}, 강타 싸움에서 ${kind === 'dragon' ? '드래곤' : kind === 'baron' ? '바론' : '장로'}을 가져간다` })
       giveObjective(w, kind, now + 8, stolen)
       convert(w, f, undefined, now + 12)
     }
@@ -619,6 +739,15 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       const jg = parts.find((p) => p.side === side && p.role === 'JGL')
       if (!jg || jg.respawnAt > now || now < nextClear[side]) continue
       const m = now / 60
+      // rare: counter-jungle while the enemy jungler is dead (aggressive junglers do it more): a camp changes hands, a small gold transfer
+      const foeJ = parts.find((p) => p.side === other(side) && p.role === 'JGL')
+      if (m >= 3 && m < 20 && foeJ && foeJ.respawnAt > now + 15 && rare.chance(RARE.counterJg * clamp(1 + (jg.aggression - 60) / 60, 0.4, 2))) {
+        const eb = side === 'blue' ? 6 : 0, c = eb + rare.int(0, 5)
+        if (campUp[c] <= now) {
+          campUp[c] = now + CAMP_RESPAWN[c]; addGold(jg, 130); addGold(foeJ, -60)
+          push({ t: now, type: 'item', side, x: CAMPS[c].pos[0], y: CAMPS[c].pos[1], rare: 'counterjg', killer: jg.idx, text: `🦊 ${nm(jg)}, 상대 정글 카정 성공` })
+        }
+      }
       if (!rng.chance(m < 16 ? 1 : 0.35)) { nextClear[side] = now + 20; continue }
       const base = side === 'blue' ? 0 : 6
       let pick = -1
@@ -655,6 +784,31 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       if (now >= p.nextBack) { shop(p, now); mover.recall(p.idx, now); p.nextBack = now + rng.range(150, 270) }
     }
     clearCamps(now)
+    if (!invadeChecked && now >= 60) {
+      invadeChecked = true
+      // rare: a level-1 invade (aggressive teams with a good jungler); the fight happens at the enemy jungle entrance
+      for (const sd of ['blue', 'red'] as Side[]) {
+        const mine = alive(sd, now), foe = alive(other(sd), now)
+        const ag = mine.reduce((a, p) => a + p.aggression, 0) / Math.max(1, mine.length)
+        if (!invadeDone && rare.chance(RARE.invade * clamp(1 + (ag - 60) / 40, 0.3, 2))) {
+          invadeDone = true
+          const att = mine.filter((p) => p.role === 'JGL' || p.role === 'SUP' || p.role === 'ADC' || p.role === 'MID'), def = foe.filter((p) => p.role === 'JGL' || p.role === 'SUP' || p.role === 'ADC')
+          const site = CAMPS[sd === 'blue' ? 6 : 0].pos
+          push({ t: now, type: 'fight', side: sd, x: site[0], y: site[1], rare: 'invade', text: `⚔️ ${teamName(sd)}, 레벨1 인베이드!` })
+          resolveFight(sd === 'blue' ? att : def, sd === 'blue' ? def : att, 'skirmish', sitePos(site[0], site[1]), now + 5)
+        }
+      }
+    }
+    for (let i = revenge.length - 1; i >= 0; i--) {
+      const rv = revenge[i]
+      if (now < rv.at) continue
+      revenge.splice(i, 1)
+      if (rv.a.respawnAt > now || rv.b.respawnAt > now) continue
+      addMod(rv.b, 1.08) // the victim comes back for revenge
+      const pos = lanePos(rv.lane, mover.wave(rv.lane))
+      const f = resolveFight(rv.a.side === 'blue' ? [rv.a] : [rv.b], rv.a.side === 'blue' ? [rv.b] : [rv.a], 'skirmish', pos, now, rv.lane)
+      if (f) push({ t: now + 3, type: 'fight', side: f.winner, x: pos[0], y: pos[1], rare: 'revenge', killer: rv.b.idx, text: f.winner === rv.b.side ? `😤 ${nm(rv.b)}, 복수 성공!` : `😤 ${nm(rv.b)}, 복수하러 갔다가 또 잡힌다` })
+    }
 
     // lane drift and push (laning phase pushes gold into lane winners)
     for (const l of LANES) {
@@ -662,8 +816,15 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       const li = laneIdx(l)
       lanePush[li] = clamp(lanePush[li] * 0.93 + adv * 0.18 + rng.range(-0.04, 0.04), -1, 1)
       if (m < 16) {
-        const drift = adv * 7
+        const drift = adv * 10
         blue.forEach((p) => (p.gold += drift)); red.forEach((p) => (p.gold -= drift))
+        // rare: one laner freezes the wave (or mismanages it) for two minutes: a small steady transfer towards the better wave manager
+        const fz = freezes[li]
+        if (fz && now >= fz.start && now < fz.start + 120 && blue.length && red.length) {
+          const pb = blue[0], pr = red[0], bw = pb.laneSkill * pb.macroSkill, rw = pr.laneSkill * pr.macroSkill, d = bw >= rw ? 1 : -1, who = d > 0 ? pb : pr
+          blue.forEach((p) => (p.gold += 5 * d)); red.forEach((p) => (p.gold -= 5 * d))
+          if (!fz.said) { fz.said = true; push({ t: now, type: 'fight', side: who.side, x: BASE[who.side][0], y: BASE[who.side][1], rare: 'freeze', killer: who.idx, text: `🧊 ${nm(who)}, 웨이브를 얼려 상대 CS를 말린다` }) }
+        }
       }
     }
 
@@ -705,7 +866,13 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       if (!rng.chance(pAct)) return
       const bs = l === 'BOT' ? blue : [rng.pick(blue)], rs = l === 'BOT' ? red : [rng.pick(red)]
       const pos = lanePos(l, mover.wave(l))
+      // rare: Ignite makes a lane duel a little more lethal
+      for (const p of [...bs, ...rs]) if (p.ignite) addMod(p, 1.04)
       const f = resolveFight(bs, rs, 'skirmish', pos, now, l)
+      if (f && f.deathsL.length === 1 && bs.length === 1 && rs.length === 1) {
+        const v = f.deathsL[0], k = f.winner === 'blue' ? bs[0] : rs[0]
+        if (v.temper >= 55 && rare.chance(RARE.rematch * clamp(v.temper / 60, 0.5, 1.5) * clamp(v.prop.solo, 0.7, 1.3))) revenge.push({ at: now + rare.range(60, 110), a: k, b: v, lane: l })
+      }
       if (f && m > 10 && f.deathsL.length && rng.chance(0.15)) takeTower(f.winner, l, now + 6)
       return
     }
@@ -713,9 +880,12 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       const jb = alive('blue', now).find((p) => p.role === 'JGL'), jr = alive('red', now).find((p) => p.role === 'JGL')
       const gankers = [jb, jr].filter(Boolean) as P[]
       if (!gankers.length) return
-      const g = rng.pick(gankers)
+      // rare: the mid laner roams to a side lane instead of the jungler coming (aggressive, roam-minded mids; own stream decides)
+      const mids = alive('blue', now).concat(alive('red', now)).filter((p) => p.role === 'MID')
+      const roamer = mids.length && rare.chance(0.12) ? rare.pick(mids) : null
+      const g = roamer ?? rng.pick(gankers)
       // prefer lanes the jungler's laner is winning or losing badly
-      const l = rng.pick(LANES)
+      const l = roamer ? (rare.chance(0.5) ? 'TOP' : 'BOT') : rng.pick(LANES)
       const { blue, red } = laneAdv(l, now)
       const mine = (g.side === 'blue' ? blue : red), theirs = (g.side === 'blue' ? red : blue)
       if (!mine.length && l !== 'MID') return
@@ -730,7 +900,15 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       const when = Math.max(now, ready - 2)
       // lane already shoved into the victim's tower: it is a dive
       const dive = m > 5 && (g.side === 'blue' ? lanePush[laneIdx(l)] > 0.35 : lanePush[laneIdx(l)] < -0.35)
+      // rare: a dive that backfires (the defenders' mechanics against the diver's aggression; an exhaust helps them)
+      let backfire = false
+      if (dive) {
+        const dm = theirs.reduce((a, p) => a + p.mech, 0) / Math.max(1, theirs.length)
+        if (rare.chance(RARE.diveBack * clamp(1 + (dm - g.aggression) / 50, 0.3, 2) * (theirs.some((p) => p.exhaust) ? 1.3 : 1))) { backfire = true; for (const p of att) addMod(p, 0.8) }
+      }
       const f = resolveFight(g.side === 'blue' ? att : def, g.side === 'blue' ? def : att, 'gank', pos, when, l, dive ? 'dive' : undefined)
+      if (f && backfire && f.winner !== g.side) push({ t: when + 4, type: 'fight', side: f.winner, x: pos[0], y: pos[1], rare: 'dive', big: true, text: `🔄 다이브 역관광! ${nm(g)}의 진입이 막힌다` })
+      if (f && roamer && f.winner === g.side) push({ t: when + 4, type: 'fight', side: g.side, x: pos[0], y: pos[1], rare: 'roam', killer: g.idx, text: `🏃 ${nm(g)}, 로밍으로 ${l === 'TOP' ? '탑' : '바텀'} 킬` })
       if (f && f.winner === g.side && m > 10 && rng.chance(0.15)) takeTower(g.side, l, when + 6, g)
       return
     }
@@ -770,6 +948,14 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       if (!cand) return
       const l: Lane = cand.role === 'TOP' ? 'TOP' : rng.pick(LANES)
       const ops = alive(other(cand.side), now)
+      if (ops.length >= 2 && m >= 20 && rare.chance(RARE.catchP * clamp(1 + (cand.aggression - 60) / 60 - (cand.macro - 60) / 80, 0.4, 2) * (cand.ghost ? 0.5 : 1))) {
+        // rare: the split pusher is caught on the side lane by two players
+        const ds = [rare.pick(ops)]; ds.push(rare.pick(ops.filter((p) => p !== ds[0])))
+        const pos = lanePos(l, 0.5 + 0.3 * (cand.side === 'blue' ? 1 : -1))
+        const f = resolveFight(cand.side === 'blue' ? [cand] : ds, cand.side === 'blue' ? ds : [cand], 'skirmish', pos, now, l)
+        if (f && f.winner !== cand.side) push({ t: now + 4, type: 'fight', side: f.winner, x: pos[0], y: pos[1], rare: 'catch', big: true, killer: cand.idx, text: `🪤 ${nm(cand)}, 사이드 라인에서 잘린다` })
+        return
+      }
       if (rng.chance(0.55) && ops.length >= 1) {
         const defenders = [rng.pick(ops)]
         if (rng.chance(0.4) && ops.length > 1) defenders.push(rng.pick(ops.filter((p) => p !== defenders[0])))
