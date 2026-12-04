@@ -409,7 +409,7 @@ export function DraftScreen() {
               <div><TeamLogo id={live!.blue} size={54} /><b>{TEAM_BY_ID[live!.blue].short}</b></div>
               <div><TeamLogo id={live!.red} size={54} /><b>{TEAM_BY_ID[live!.red].short}</b></div>
             </div>
-            <small>{live!.games.length + 1}세트 · {TEAM_BY_ID[live!.blue].short} 선픽</small>
+            <small>{live!.games.length + 1}세트 · {TEAM_BY_ID[firstOf(d) === 'blue' ? live!.blue : live!.red].short} 선픽</small>
             <small>PATCH {patch.id}</small>
           </div>
           <PickTiles side="red" d={d} fx={fx} active={!!step && step.side === 'red' && !banPhase} preview={userSide === 'red' && myTurn && !banPhase ? sel : null} roster={rosters.red} canSwap={userSide === 'red' && d.picks.red.length >= 2} swapFrom={userSide === 'red' ? swapFrom : null} swapped={userSide === 'red' ? swapped : []} onSwap={onSwap} />
