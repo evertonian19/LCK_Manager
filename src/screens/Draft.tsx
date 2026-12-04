@@ -91,22 +91,24 @@ function PickTiles({ side, d, fx, active, preview, roster, canSwap, swapFrom, sw
   return (
     <div className={`bc-tiles ${side}`}>
       {Array.from({ length: 5 }, (_, i) => {
-        const id = picks[i]
+        // the plate (player name and role) stays in its slot; a swap moves the champions between the plates
+        const pi = who.findIndex((p) => p.id === roster[i].id) // pick index owned by this slot's player (-1: no pick yet)
+        const id = pi >= 0 ? picks[pi] : undefined
         const isNext = active && i === nextSlot
         const showPreview = isNext && !!preview
         const champ = id ? CHAMP_BY_ID[id] : showPreview ? CHAMP_BY_ID[preview!] : null
-        const just = fx?.kind === 'pick' && fx.side === side && fx.slot === i
-        const player = id ? who[i] : roster[i]
+        const just = fx?.kind === 'pick' && fx.side === side && fx.slot === pi
+        const player = roster[i]
         const offRole = !!id && !!player && !CHAMP_BY_ID[id].positions.includes(player.role)
         return (
           <div
-            key={`${i}-${id ?? ''}-${who[i]?.id ?? ''}`}
-            className={`bc-tile ${side} ${champ ? 'has' : 'empty'} ${showPreview ? 'preview' : ''} ${isNext ? 'active' : ''} ${just ? 'just' : ''} ${swapped.includes(i) ? 'swapped' : ''} ${swapFrom === i ? 'swap-from' : ''}`}
+            key={`${i}-${id ?? ''}`}
+            className={`bc-tile ${side} ${champ ? 'has' : 'empty'} ${showPreview ? 'preview' : ''} ${isNext ? 'active' : ''} ${just ? 'just' : ''} ${swapped.includes(pi) ? 'swapped' : ''} ${swapFrom === pi ? 'swap-from' : ''}`}
           >
             {champ && <img className="art" src={champ.splash} alt="" />}
             {just && <span className="ring" />}
             <span className="tag">{side === 'blue' ? 'B' : 'R'}{i + 1}</span>
-            {canSwap && id && <button className="swap-btn" title={swapFrom === null ? '챔피언 교체' : swapFrom === i ? '취소' : '여기와 교체'} aria-label="챔피언 교체" onClick={() => onSwap(i)}>⇄</button>}
+            {canSwap && id && <button className="swap-btn" title={swapFrom === null ? '챔피언 교체' : swapFrom === pi ? '취소' : '여기와 교체'} aria-label="챔피언 교체" onClick={() => onSwap(pi)}>⇄</button>}
             <b className="name">{(player?.ign ?? '').toUpperCase()}</b>
             {player && <RoleIcon role={player.role} />}
             {offRole && <span className="off-role" title="이 라인에서 거의 쓰이지 않는 챔피언입니다">⚠</span>}
@@ -218,16 +220,19 @@ export function DraftScreen() {
     return () => clearInterval(id)
   }, [d.step, myTurn, done]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // the AI's thinking time varies like a real draft: snap calls, normal turns, long hesitations and now and then a lock in the last seconds
-  // (late bans and the last picks are heavier decisions); uses its own random source so the draft choices themselves are unchanged
+  // the AI's turn: it never acts before the last ban/pick animation is over plus a short breather, then thinks for a varied time (snap call,
+  // normal turn, long think, now and then a lock near the end of the timer; heavier in the second ban phase and the last picks).
+  // Own random source, so the choices themselves (rng.current) are unaffected.
   useEffect(() => {
     if (!step || myTurn) return
-    const r = Math.random(), heavy = d.step >= 12 ? 0.12 : 0 // second ban phase and the last four picks
-    const secs = r < 0.22 - heavy / 2 ? 0.4 + Math.random() * 0.7 // snap
-      : r < 0.62 ? 1.4 + Math.random() * 1.8 // normal
-      : r < 0.88 + heavy / 2 ? 3.2 + Math.random() * 3 // thinking
-      : 8 + Math.random() * Math.max(2, DURATION * 0.6 - 8) // last-second tension (about 8 s up to near the end of the timer)
-    const wait = Math.min(secs * 1000, DURATION * 880)
+    const lastKind = d.step > 0 ? orderOf(d)[d.step - 1].kind : null
+    const animMs = lastKind === 'ban' ? 1900 : lastKind === 'pick' ? 1100 : 0
+    const r = Math.random(), heavy = d.step >= 12 ? 0.12 : 0
+    const secs = r < 0.2 - heavy / 2 ? 1.8 + Math.random() * 0.8 // snap
+      : r < 0.6 ? 2.6 + Math.random() * 1.9 // normal
+      : r < 0.88 + heavy / 2 ? 4.5 + Math.random() * 3.5 // thinking
+      : 9 + Math.random() * Math.max(2, DURATION * 0.6 - 9) // last-second tension
+    const wait = Math.min(Math.max(animMs + 1200, secs * 1000), DURATION * 880)
     const id = setTimeout(() => setDraft(aiDraftStep(d, live!.blue, live!.red, patch, rng.current)), wait)
     return () => clearTimeout(id)
   }, [d.step, myTurn]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -344,7 +349,7 @@ export function DraftScreen() {
   const series = allSeries(season!.cal).find((x) => x.id === live!.seriesId)
   const wins = (t: string) => live!.games.filter((g) => g.winner === t).length
   const need = Math.ceil((series?.bestOf ?? 3) / 2)
-  const pickerOpen = myTurn && !done && swapFrom === null
+  const pickerOpen = !done && swapFrom === null && !finalizing // stays up on the opponent's turns too (tiles disabled), so the screen is never empty
 
   return (
     <div className="lol cs bc">
@@ -354,7 +359,7 @@ export function DraftScreen() {
       {toast && <div className="toast">{toast}</div>}
 
       {/* champion picker: only on the user's turn, over the backdrop */}
-      <div className={`bc-picker ${pickerOpen ? 'open' : ''}`} aria-hidden={!pickerOpen}>
+      <div className={`bc-picker ${pickerOpen ? 'open' : ''} ${pickerOpen && !myTurn ? 'waiting' : ''}`} aria-hidden={!pickerOpen}>
         <div className="mb-2 flex flex-wrap items-center gap-2">
           {TABS.map((t) => (
             <button key={t} onClick={() => { audio.sfx('click'); setTab(t) }} className={`cs-tab ${tab === t ? 'on' : ''}`}>{t === 'ALL' ? '전체' : ROLE_KO[t]}</button>
@@ -366,7 +371,7 @@ export function DraftScreen() {
             const off = taken.has(c.id)
             const mm = banPhase ? 0 : mine.reduce((m, p) => Math.max(m, p.pool[c.id] ?? 0), 0)
             return (
-              <button key={c.id} disabled={off || !myTurn} onMouseEnter={() => { if (!off && myTurn) audio.sfx('hover'); setHover(c.id) }} onMouseLeave={() => setHover(null)} title={mm ? `${c.name} · 내 선수 최고 숙련도 ${mm}` : c.name} onClick={() => { audio.sfx('click'); setSel(c.id) }} className={`champ-tile ${sel === c.id ? 'sel' : ''}`}>
+              <button key={c.id} disabled={off || !myTurn} onMouseEnter={() => { if (!off && myTurn) audio.sfx('hover'); setHover(c.id) }} onMouseLeave={() => setHover(null)} title={mm ? `${c.name} · 내 선수 최고 숙련도 ${mm}` : c.name} onClick={() => { audio.sfx('click'); setSel(c.id) }} className={`champ-tile ${sel === c.id ? 'sel' : ''} ${off ? 'taken' : ''}`}>
                 <ChampIcon id={c.id} size={52} />
                 <span className="absolute right-1 top-1"><TierBadge tier={tierOf(patch, c.id)} /></span>
                 {mm > 0 && <span className={`mastery ${mm >= 85 ? 'hi' : mm >= 70 ? 'mid' : 'lo'}`} />}
@@ -384,7 +389,8 @@ export function DraftScreen() {
                 <span className="ml-2 text-xs text-[#d7cfbd]"><TierBadge tier={tierOf(patch, sel)} /> {CHAMP_BY_ID[sel].positions.map((p) => ROLE_KO[p]).join('/')} · {CHAMP_BY_ID[sel].dmg === 'AP' ? '마법' : CHAMP_BY_ID[sel].dmg === 'AD' ? '물리' : '혼합'}{best && !banPhase ? ` · 숙련 ${best.p.ign} ${best.m || '풀 밖'}` : ''}</span>
                 {hints.length > 0 && <div className="text-xs text-[#0ac8b9]">{hints.join(' · ')}</div>}
               </>
-            ) : <span className="text-[#a09b8c]">{banPhase ? '금지할 챔피언을 선택하세요' : '챔피언을 선택하세요'}</span>}
+            ) : myTurn ? <span className="text-[#a09b8c]">{banPhase ? '금지할 챔피언을 선택하세요' : '챔피언을 선택하세요'}</span>
+              : <span className="think text-[#a09b8c]">{step ? `${TEAM_BY_ID[step.side === 'blue' ? live!.blue : live!.red].short} 팀이 ${banPhase ? '밴' : '픽'}할 챔피언을 고민하는 중` : ''}<i className="dots" /></span>}
           </div>
           <button className={`cs-lock ${banPhase ? 'ban' : ''} ${myTurn && sel ? 'ready' : ''}`} disabled={!sel || !myTurn} onClick={confirm}>{confirmLabel}{myTurn && sel && !banPhase ? ' 🔒' : ''}</button>
         </div>
