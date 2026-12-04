@@ -1,7 +1,7 @@
 import { CHAMPIONS, CHAMP_BY_ID } from '../data'
 import { analyzeComp, typeMatchup } from '../engine/compAnalysis'
 import { currentStep, slotPlayers, unavailable, type DraftState, type StepKind } from '../engine/draft'
-import { banRate, compNeeds, flex, lanePool, laneEdge, presence, roleProb, synergy } from './draftBrain'
+import { banRate, compNeeds, draftPlan, flex, lanePool, laneEdge, pickSlot, planFit, presence, roleCounterability, roleProb, synergy, teamBan, teamFirst, teamLift, teamPick } from './draftBrain'
 import { TIER_SCORE, metaFit, tierOf } from '../engine/meta'
 import type { Rng } from '../engine/rng'
 import type { Patch, Player, Pos, Side } from '../types'
@@ -62,6 +62,7 @@ export function banChoice({ d, side, patch, rng, mine, theirs }: Omit<AiCtx, 'ki
   for (const p of theirOpen) sigOf(p).forEach((id, k) => theirSig.set(id, Math.max(theirSig.get(id) ?? 0, ((p.pool[id] ?? 0) / 100) * (1 - 0.15 * k) * (0.7 + p.overall / 300))))
   const mySig = mine.flatMap((p) => sigOf(p).map((id) => ({ id, role: p.role })))
   const T = late ? 0.35 : 0.55
+  const myTeam = mine[0]?.team ?? '', theirTeam = theirs[0]?.team ?? ''
 
   const scored = pool.map((c) => {
     // how well the enemy's open players can use it (only roles it can actually be played in)
@@ -73,6 +74,8 @@ export function banChoice({ d, side, patch, rng, mine, theirs }: Omit<AiCtx, 'ki
     let s = TIER_SCORE[tierOf(patch, c.id)] * (late ? 0.4 : 0.5) + enemyUse * 2.4 * scarcity - own * 0.8
     s += presence(c.id) * (late ? 0.8 : 1.0) * W[1] + banRate(c.id) * (late ? 1 : 2.5) * W[1] // what pro teams actually contest
     if (!late) {
+      s += teamBan(myTeam, c.id) * 3.5 // habits: the bans this team keeps reaching for
+      s += teamPick(theirTeam, c.id) * 2.5 * W[0] // and what the opponent likes to play
       s += (theirSig.get(c.id) ?? 0) * 3 * W[0] // the enemy's signature picks
       s += flex(c.id) * 1.4 * W[2] // flex picks hide the enemy's lanes
       for (const m of mySig) if (m.id !== c.id) s += Math.max(0, laneEdge(c.id, m.id, m.role)) * 8 * W[3] // answers to our own signature picks
@@ -113,6 +116,9 @@ export function pickChoice({ d, side, patch, rng, mine, theirs }: Omit<AiCtx, 'k
   const idx = myPicks.length, enemyLeft = 5 - theirPicks.length
   const opp = theirPicks.length ? analyzeComp(theirPicks) : null
   const needsBase = compNeeds(myPicks)
+  const myTeam = mine[0]?.team ?? '', theirTeam = theirs[0]?.team ?? ''
+  const plan = draftPlan(myTeam, theirTeam, patch.id, d.locked, mine) // this team's concept for the game
+  const firstPickOfSide = idx0(side, myPicks.length)
 
   let best = '', bestScore = -Infinity
   for (const c of pool) {
@@ -123,21 +129,25 @@ export function pickChoice({ d, side, patch, rng, mine, theirs }: Omit<AiCtx, 'k
       (compNeeds([...myPicks, c.id]) - needsBase) +
       (opp ? typeMatchup(comp.type, opp.type) * 14 : 0) +
       presence(c.id) * 1.5 + (idx <= 1 ? flex(c.id) * 0.9 + presence(c.id) * 0.8 : 0) +
-      (idx <= 2 && TIER_SCORE[tierOf(patch, c.id)] >= 3 ? Math.max(0, ...theirOpen.map((q) => fit(c.id, q))) * 0.9 : 0) // deny
+      (idx <= 2 && TIER_SCORE[tierOf(patch, c.id)] >= 3 ? Math.max(0, ...theirOpen.map((q) => fit(c.id, q))) * 0.9 : 0) + // deny
+      // priority picks go early: the champions pros usually take in the first rotation (blue's first pick, red's first two)
+      (firstPickOfSide ? (4.5 - pickSlot(c.id)) * 0.3 * Math.min(1, presence(c.id) / 0.3) : 0) +
+      // the team's own habits and its plan for the game
+      teamPick(myTeam, c.id) * 2 + teamLift(myTeam, c.id) * 14 + (idx === 0 ? teamFirst(myTeam, c.id) * 5 : 0) + planFit(plan, c.id) * 0.2
     let cBest = -Infinity
     for (const p of open) {
       const role = p.role
       const foe = enemyByRole[role]
       let s = shared + fit(c.id, p) * 4 + roleProb(c.id, role) * 1.2
       if (foe) {
-        s += laneEdge(c.id, foe, role) * 18 // counter-pick against a revealed laner
-        if (idx >= 3 && (role === 'TOP' || role === 'MID')) s += 0.5 // pros keep the lane counters for last
+        s += laneEdge(c.id, foe, role) * 18 * (side === 'red' && idx === 4 ? 1.4 : 1) // counter-pick against a revealed laner (red's last pick counters best)
+        if (idx >= 3) s += 0.15 + 1.1 * roleCounterability(role) // counter-sensitive lanes are kept for last
       } else if (enemyLeft > 0 && theirOpen.some((q) => q.role === role)) {
         // blind pick: the enemy can still answer, so avoid champions with a nasty counter among the popular ones
         let worst = 0
         for (const x of lanePool(role)) if (x !== c.id && !taken.has(x)) worst = Math.min(worst, laneEdge(c.id, x, role) * Math.min(1, presence(x) / 0.25))
         s += worst * 9
-        if (idx <= 1 && (role === 'TOP' || role === 'MID')) s -= 0.5 // hold top/mid for the counter
+        if (idx <= 1) s += 0.35 - 1.3 * roleCounterability(role) // reveal the robust lanes first, hold the counter-sensitive ones
       }
       cBest = Math.max(cBest, s)
     }
@@ -146,6 +156,9 @@ export function pickChoice({ d, side, patch, rng, mine, theirs }: Omit<AiCtx, 'k
   }
   return best || pool[0].id
 }
+
+/** True for the picks that carry the draft's priority: blue's first pick and red's first two. */
+const idx0 = (side: Side, n: number) => (side === 'blue' ? n === 0 : n <= 1)
 
 export type { Pos }
 

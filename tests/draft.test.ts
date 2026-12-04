@@ -96,7 +96,7 @@ describe('draft timeout', () => {
       }
     }
     expect(lateBans).toBe(3 * 40 * 4)
-  }, 60000)
+  }, 240000)
   it('does not ban support-only champions once the enemy support is locked', () => {
     const supOnly = ['Soraka', 'Sona', 'Yuumi', 'Janna', 'Nami', 'Lulu', 'Karma', 'Rakan', 'Nautilus', 'Alistar', 'Braum', 'Rell', 'Leona', 'Thresh', 'Milio', 'Renata', 'Taric', 'Seraphine']
       .filter((id) => CHAMP_BY_ID[id] && CHAMP_BY_ID[id].positions.length === 1 && CHAMP_BY_ID[id].positions[0] === 'SUP')

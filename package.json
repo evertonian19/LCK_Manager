@@ -21,6 +21,7 @@
     "sync-positions": "tsx scripts/data/positions.ts",
     "sync-benchmarks": "tsx scripts/data/benchmarks.ts",
     "sync-identity": "tsx scripts/data/identity.ts",
+    "sync-team-draft": "tsx scripts/data/team-draft.ts",
     "calibrate-sim": "tsx scripts/calibrate-sim.ts",
     "calibrate-skill": "tsx scripts/calibrate-skill.ts",
     "audit-ratings": "tsx scripts/data/audit.ts",
