@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { buildRoster, pickSeason, SEASONS, SEASON_YEAR, type Raw } from './derive'
 import { leagueGames } from './games'
+import { behaviorRows } from './behavior'
 import { champNameToId, golChamps, golRows, lpChanges, lpGames, lpPlayers, LP_ROLE, LP_TEAM } from './sources'
 
 export async function collect(): Promise<Raw> {
@@ -31,6 +32,7 @@ export async function collect(): Promise<Raw> {
     if (pick) raw.champs[`${pick.season}:${pick.row.id}`] = await golChamps(pick.row.id, pick.season)
   }
   raw.pg = await leagueGames()
+  raw.behavior = await behaviorRows()
   return raw
 }
 

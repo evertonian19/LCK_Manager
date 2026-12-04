@@ -1,5 +1,6 @@
 // Pure functions: raw scraped data in, player records out. verify.ts re-runs this on the cached raw data and diffs the result.
 import { GAME_RATING_PARAMS, asOfDate, attrsOf, findRating, ovrOf, rate, type PG } from './ratings'
+import { eccentricity, findEcc, type BRow } from './eccentricity'
 import { LP_ROLE, LP_TEAM, type GolChamp, type GolRow, type LpChange, type LpGame, type LpPlayer } from './sources'
 
 export type Pos = 'TOP' | 'JGL' | 'MID' | 'ADC' | 'SUP'
@@ -18,6 +19,8 @@ export interface Raw {
   champs: Record<string, GolChamp[]> // key = `${season}:${golId}`
   /** League-wide per-game rows (LCK + internationals, last three seasons). When present, ratings come from them instead of gol.gg percentiles. */
   pg?: PG[]
+  /** Per-game spells / keystone / items / champion of the same games (2025-2026), the source of the eccentricity rating. */
+  behavior?: BRow[]
 }
 export const SEASONS = ['S16', 'S15', 'S14']
 export const SEASON_YEAR: Record<string, number> = { S16: 2026, S15: 2025, S14: 2024 }
@@ -33,6 +36,7 @@ export interface Built {
   pool: Record<string, number>; poolStats: Record<string, PoolEntry>; stats: Stats | null
   sampleSize: number; form: number; confirmed: boolean; rosterSource: string; placeholder: boolean
   statsSeason: string | null; noRecord: boolean; clShare: number; lpPage: string | null; golId: string | null
+  eccentricity?: number; traitBias?: { temper: number; resilience: number; ambition: number; ego: number }
 }
 
 /** First-division games only: no Challengers (CL) / academy / youth / showmatch / scrim pages. */
@@ -43,7 +47,6 @@ const num = (s: string | number) => (typeof s === 'number' ? s : parseFloat(Stri
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n))
 const baseName = (s: string) => s.replace(/\s*\(.*\)\s*$/, '').trim().toLowerCase()
 
-/** Share of pool values at or below v (mid-rank for ties), 0..1. */
 /** Deterministic pseudo-random offset in [-4, 4] from a string (FNV-1a), so unknown players differ but a rebuild gives the same file. */
 function unknownOffset(key: string): number {
   let h = 2166136261
@@ -51,6 +54,7 @@ function unknownOffset(key: string): number {
   return (((h >>> 0) % 1000) / 999) * 8 - 4
 }
 
+/** Share of pool values at or below v (mid-rank for ties), 0..1. */
 export function percentile(v: number, pool: number[]): number {
   if (!pool.length) return 0.5
   let below = 0, equal = 0
@@ -188,6 +192,30 @@ export function mastery(c: PoolEntry, playerKda: number, ovr: number): number {
   return clamp(Math.round(45 + 30 * (1 - Math.exp(-c.games / 5)) + 40 * (wr - 0.5) + bonus + (ovr - 75) * 0.3), 40, 98)
 }
 
+/**
+ * Hidden personality traits are shifted by what the player really does, compared with the other players of his role (z-scores of per-game stats):
+ * temper <- deaths and solo kills (risk taking), resilience <- first-blood victim rate (low) and 15-minute gold diff (high), ambition <- damage and gold share (wants resources),
+ * ego <- first-blood and damage share (wants the kills). Each is scaled to about +-12 points; psyche.personalityOf adds it to the attribute-based base.
+ */
+export function addTraitBias(players: Built[]) {
+  const zOf = (group: Built[], f: (s: Stats) => number) => {
+    const xs = group.map((p) => f(p.stats!)), m = xs.reduce((a, b) => a + b, 0) / xs.length
+    const sd = Math.sqrt(xs.reduce((a, b) => a + (b - m) ** 2, 0) / xs.length) || 1
+    return (p: Built) => (f(p.stats!) - m) / sd
+  }
+  for (const role of ROLES) {
+    const g = players.filter((p) => p.role === role && p.stats && p.stats.games >= 15)
+    if (g.length < 4) continue
+    const deaths = zOf(g, (s) => s.deaths), solo = zOf(g, (s) => s.solo), fbv = zOf(g, (s) => s.fbVictim), gd = zOf(g, (s) => s.gd15)
+    const dmg = zOf(g, (s) => s.dmgPct), gold = zOf(g, (s) => s.goldPct), fb = zOf(g, (s) => s.fb)
+    const sc = (v: number) => Math.round(clamp(9 * v, -12, 12))
+    for (const p of g) p.traitBias = {
+      temper: sc(0.6 * deaths(p) + 0.4 * solo(p)), resilience: sc(-0.5 * fbv(p) + 0.5 * gd(p)),
+      ambition: sc(0.5 * dmg(p) + 0.5 * gold(p)), ego: sc(0.5 * fb(p) + 0.5 * dmg(p)),
+    }
+  }
+}
+
 const median = (xs: number[]) => { const v = [...xs].sort((a, b) => a - b); return v[Math.floor(v.length / 2)] }
 
 export function build(raw: Raw): { players: Built[]; slots: Slot[]; notes: string[] } {
@@ -205,6 +233,7 @@ export function build(raw: Raw): { players: Built[]; slots: Slot[]; notes: strin
   const volPool = (role: Pos) => slots.filter((s) => s.role === role && vol[s.id] != null).map((s) => vol[s.id] as number)
 
   const rated = raw.pg?.length ? rate(raw.pg, asOfDate(raw.pg), GAME_RATING_PARAMS) : null
+  const ecc = raw.behavior?.length ? eccentricity(raw.behavior) : null
   const real: Built[] = []
   for (const s of slots) {
     if (!s.lp) continue
@@ -268,11 +297,13 @@ export function build(raw: Raw): { players: Built[]; slots: Slot[]; notes: strin
     real.push({
       id: s.id, ign: s.lp.id, team: s.team, role: s.role, overall, attrs, pool: poolRating, poolStats: poolAgg, stats, sampleSize: sample,
       form: 50, confirmed: s.confirmed, rosterSource: s.source || s.evidence, placeholder: false, statsSeason: season, noRecord: false, clShare,
-      lpPage: s.lp.page, golId: row.id,
+      lpPage: s.lp.page, golId: row.id, eccentricity: (ecc && findEcc(ecc, s.lp.page, s.role)?.eccentricity) || undefined,
     })
     if (season !== 'S16') notes.push(`${s.lp.id}: no 2026 record, using ${SEASON_YEAR[season]} season`)
     if (sample < SMALL_SAMPLE) notes.push(`small sample: ${s.lp.id} ${sample} games`)
   }
+
+  addTraitBias(real)
 
   // players without any record (placeholders and rookies): role-median attributes (a little below, since unknown) and the role's most-played champions
   const out: Built[] = []

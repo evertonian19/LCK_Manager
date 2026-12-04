@@ -18,14 +18,15 @@ export function matchRating(p: PartResult, parts: PartResult[], mvpIdx?: number)
 
 export interface Personality { temper: number; resilience: number; ambition: number; ego: number; label: string }
 
-/** Hidden traits: derived from the player's mental/consistency/aggression plus a stable per-name offset. */
-export function personalityOf(p: Pick<Player, 'ign' | 'attrs'>): Personality {
-  const off = (salt: string) => ((hashStr(`${p.ign}:${salt}`) % 1000) / 1000 - 0.5) * 36
+/** Hidden traits: derived from the player's mental/consistency/aggression plus an offset (measured from his stats when known, else a stable per-name one). */
+export function personalityOf(p: Pick<Player, 'ign' | 'attrs'> & { traitBias?: Player['traitBias'] }): Personality {
+  // players with real stats get a measured offset; others (rookies, imported players) keep the stable per-name one
+  const off = (salt: 'temper' | 'resilience' | 'ambition' | 'ego') => (p.traitBias ? p.traitBias[salt] : ((hashStr(`${p.ign}:${salt[0]}`) % 1000) / 1000 - 0.5) * 36)
   const a = p.attrs
-  const temper = clamp(Math.round(50 + (a.aggression - 65) * 0.7 - (a.mental - 70) * 0.3 + off('t')), 5, 95)
-  const resilience = clamp(Math.round(30 + (a.mental - 50) * 0.9 + (a.consistency - 60) * 0.2 + off('r')), 5, 95)
-  const ambition = clamp(Math.round(55 + (a.aggression - 60) * 0.3 + off('a')), 5, 95)
-  const ego = clamp(Math.round(50 + (a.mechanics - 70) * 0.5 + off('e')), 5, 95)
+  const temper = clamp(Math.round(50 + (a.aggression - 65) * 0.7 - (a.mental - 70) * 0.3 + off('temper')), 5, 95)
+  const resilience = clamp(Math.round(30 + (a.mental - 50) * 0.9 + (a.consistency - 60) * 0.2 + off('resilience')), 5, 95)
+  const ambition = clamp(Math.round(55 + (a.aggression - 60) * 0.3 + off('ambition')), 5, 95)
+  const ego = clamp(Math.round(50 + (a.mechanics - 70) * 0.5 + off('ego')), 5, 95)
   const label = resilience >= 72 ? '강철 멘탈' : temper >= 70 ? '다혈질' : ego >= 72 ? '자존심 강함' : ambition >= 72 ? '승부욕 강함' : resilience <= 38 ? '예민함' : temper <= 32 ? '느긋함' : '평범'
   return { temper, resilience, ambition, ego, label }
 }

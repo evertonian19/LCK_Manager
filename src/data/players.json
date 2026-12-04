@@ -259,7 +259,14 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "Zeus",
-   "golId": "3658"
+   "golId": "3658",
+   "eccentricity": 57,
+   "traitBias": {
+    "temper": 1,
+    "resilience": 5,
+    "ambition": -4,
+    "ego": 8
+   }
   },
   {
    "id": "T1-JGL",
@@ -442,7 +449,14 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "Oner",
-   "golId": "3741"
+   "golId": "3741",
+   "eccentricity": 2,
+   "traitBias": {
+    "temper": 6,
+    "resilience": 0,
+    "ambition": 1,
+    "ego": -2
+   }
   },
   {
    "id": "T1-MID",
@@ -625,7 +639,14 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "Faker",
-   "golId": "48"
+   "golId": "48",
+   "eccentricity": 30,
+   "traitBias": {
+    "temper": 9,
+    "resilience": -11,
+    "ambition": -12,
+    "ego": -12
+   }
   },
   {
    "id": "T1-ADC",
@@ -832,7 +853,14 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "Peyz",
-   "golId": "4247"
+   "golId": "4247",
+   "eccentricity": 39,
+   "traitBias": {
+    "temper": 4,
+    "resilience": 12,
+    "ambition": 12,
+    "ego": 12
+   }
   },
   {
    "id": "T1-SUP",
@@ -1045,7 +1073,14 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "Keria",
-   "golId": "1258"
+   "golId": "1258",
+   "eccentricity": 52,
+   "traitBias": {
+    "temper": -2,
+    "resilience": 5,
+    "ambition": -1,
+    "ego": 7
+   }
   },
   {
    "id": "GEN-TOP",
@@ -1258,7 +1293,14 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "Siwoo",
-   "golId": "5392"
+   "golId": "5392",
+   "eccentricity": 24,
+   "traitBias": {
+    "temper": 9,
+    "resilience": -8,
+    "ambition": -7,
+    "ego": -7
+   }
   },
   {
    "id": "GEN-JGL",
@@ -1417,7 +1459,14 @@
    "noRecord": false,
    "clShare": 0.475,
    "lpPage": "Sharvel",
-   "golId": "5391"
+   "golId": "5391",
+   "eccentricity": 2,
+   "traitBias": {
+    "temper": -2,
+    "resilience": 2,
+    "ambition": 10,
+    "ego": 12
+   }
   },
   {
    "id": "GEN-MID",
@@ -1600,7 +1649,14 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "Chovy",
-   "golId": "1629"
+   "golId": "1629",
+   "eccentricity": 30,
+   "traitBias": {
+    "temper": -5,
+    "resilience": 12,
+    "ambition": 8,
+    "ego": 0
+   }
   },
   {
    "id": "GEN-ADC",
@@ -1777,7 +1833,14 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "Ruler",
-   "golId": "685"
+   "golId": "685",
+   "eccentricity": 26,
+   "traitBias": {
+    "temper": -5,
+    "resilience": 4,
+    "ambition": -1,
+    "ego": 2
+   }
   },
   {
    "id": "GEN-SUP",
@@ -1978,7 +2041,14 @@
    "noRecord": false,
    "clShare": 0.804,
    "lpPage": "Cloud (Moon Hyeon-ho)",
-   "golId": "5921"
+   "golId": "5921",
+   "eccentricity": 25,
+   "traitBias": {
+    "temper": 7,
+    "resilience": 10,
+    "ambition": 12,
+    "ego": 11
+   }
   },
   {
    "id": "HLE-TOP",
@@ -2179,7 +2249,14 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "Kiin",
-   "golId": "1115"
+   "golId": "1115",
+   "eccentricity": 47,
+   "traitBias": {
+    "temper": -5,
+    "resilience": 0,
+    "ambition": 6,
+    "ego": 5
+   }
   },
   {
    "id": "HLE-JGL",
@@ -2332,7 +2409,14 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "Canyon",
-   "golId": "1909"
+   "golId": "1909",
+   "eccentricity": 2,
+   "traitBias": {
+    "temper": -7,
+    "resilience": 2,
+    "ambition": -5,
+    "ego": -7
+   }
   },
   {
    "id": "HLE-MID",
@@ -2515,7 +2599,14 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "Zeka (Kim Geon-woo)",
-   "golId": "2906"
+   "golId": "2906",
+   "eccentricity": 10,
+   "traitBias": {
+    "temper": -2,
+    "resilience": 7,
+    "ambition": -1,
+    "ego": 7
+   }
   },
   {
    "id": "HLE-ADC",
@@ -2686,7 +2777,14 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "Gumayusi",
-   "golId": "3247"
+   "golId": "3247",
+   "eccentricity": 20,
+   "traitBias": {
+    "temper": 5,
+    "resilience": -1,
+    "ambition": -5,
+    "ego": -8
+   }
   },
   {
    "id": "HLE-SUP",
@@ -2881,7 +2979,14 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "Career",
-   "golId": "5204"
+   "golId": "5204",
+   "eccentricity": 36,
+   "traitBias": {
+    "temper": -10,
+    "resilience": 3,
+    "ambition": -6,
+    "ego": 1
+   }
   },
   {
    "id": "KT-TOP",
@@ -3064,7 +3169,14 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "PerfecT (Lee Seung-min)",
-   "golId": "5122"
+   "golId": "5122",
+   "eccentricity": 21,
+   "traitBias": {
+    "temper": -6,
+    "resilience": 0,
+    "ambition": -8,
+    "ego": 0
+   }
   },
   {
    "id": "KT-JGL",
@@ -3253,7 +3365,14 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "Raptor (Jeon Eo-jin)",
-   "golId": "4233"
+   "golId": "4233",
+   "eccentricity": 2,
+   "traitBias": {
+    "temper": 6,
+    "resilience": 6,
+    "ambition": 6,
+    "ego": 5
+   }
   },
   {
    "id": "KT-MID",
@@ -3424,7 +3543,14 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "Bdd",
-   "golId": "650"
+   "golId": "650",
+   "eccentricity": 30,
+   "traitBias": {
+    "temper": -5,
+    "resilience": 6,
+    "ambition": 3,
+    "ego": 8
+   }
   },
   {
    "id": "KT-ADC",
@@ -3583,7 +3709,14 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "Taeyoon (Kim Tae-yoon)",
-   "golId": "3424"
+   "golId": "3424",
+   "eccentricity": 6,
+   "traitBias": {
+    "temper": 3,
+    "resilience": 2,
+    "ambition": -4,
+    "ego": -6
+   }
   },
   {
    "id": "KT-SUP",
@@ -3766,7 +3899,14 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "Kellin",
-   "golId": "1971"
+   "golId": "1971",
+   "eccentricity": 32,
+   "traitBias": {
+    "temper": -3,
+    "resilience": 3,
+    "ambition": -4,
+    "ego": -9
+   }
   },
   {
    "id": "DK-TOP",
@@ -3973,7 +4113,14 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "Doran (Choi Hyeon-jun)",
-   "golId": "1242"
+   "golId": "1242",
+   "eccentricity": 37,
+   "traitBias": {
+    "temper": 10,
+    "resilience": -9,
+    "ambition": -5,
+    "ego": -8
+   }
   },
   {
    "id": "DK-JGL",
@@ -4156,7 +4303,14 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "Kanavi",
-   "golId": "2360"
+   "golId": "2360",
+   "eccentricity": 2,
+   "traitBias": {
+    "temper": 12,
+    "resilience": 7,
+    "ambition": 12,
+    "ego": 8
+   }
   },
   {
    "id": "DK-MID",
@@ -4339,7 +4493,14 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "ShowMaker",
-   "golId": "1250"
+   "golId": "1250",
+   "eccentricity": 48,
+   "traitBias": {
+    "temper": -1,
+    "resilience": 7,
+    "ambition": 2,
+    "ego": 0
+   }
   },
   {
    "id": "DK-ADC",
@@ -4516,7 +4677,14 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "Smash (Shin Geum-jae)",
-   "golId": "4940"
+   "golId": "4940",
+   "eccentricity": 20,
+   "traitBias": {
+    "temper": -7,
+    "resilience": -2,
+    "ambition": 5,
+    "ego": 3
+   }
   },
   {
    "id": "DK-SUP",
@@ -4681,7 +4849,14 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "Delight",
-   "golId": "3411"
+   "golId": "3411",
+   "eccentricity": 37,
+   "traitBias": {
+    "temper": 0,
+    "resilience": 5,
+    "ambition": -6,
+    "ego": -8
+   }
   },
   {
    "id": "NS-TOP",
@@ -4870,7 +5045,14 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "Kingen",
-   "golId": "1229"
+   "golId": "1229",
+   "eccentricity": 53,
+   "traitBias": {
+    "temper": 11,
+    "resilience": -11,
+    "ambition": 3,
+    "ego": -4
+   }
   },
   {
    "id": "NS-JGL",
@@ -5011,7 +5193,14 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "Pyosik",
-   "golId": "2664"
+   "golId": "2664",
+   "eccentricity": 2,
+   "traitBias": {
+    "temper": 1,
+    "resilience": -12,
+    "ambition": -10,
+    "ego": -4
+   }
   },
   {
    "id": "NS-MID",
@@ -5140,7 +5329,14 @@
    "noRecord": false,
    "clShare": 0.205,
    "lpPage": "Calix (Syun Hyun-bin)",
-   "golId": "5058"
+   "golId": "5058",
+   "eccentricity": 2,
+   "traitBias": {
+    "temper": 3,
+    "resilience": -2,
+    "ambition": 7,
+    "ego": 1
+   }
   },
   {
    "id": "NS-ADC",
@@ -5311,7 +5507,13 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "Deft",
-   "golId": "44"
+   "golId": "44",
+   "traitBias": {
+    "temper": -11,
+    "resilience": 3,
+    "ambition": -3,
+    "ego": 10
+   }
   },
   {
    "id": "NS-SUP",
@@ -5482,7 +5684,14 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "Andil",
-   "golId": "4938"
+   "golId": "4938",
+   "eccentricity": 29,
+   "traitBias": {
+    "temper": 12,
+    "resilience": -12,
+    "ambition": -9,
+    "ego": -4
+   }
   },
   {
    "id": "BNK-TOP",
@@ -5665,7 +5874,13 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "Thanatos (Park Seung-gyu)",
-   "golId": "3434"
+   "golId": "3434",
+   "traitBias": {
+    "temper": -10,
+    "resilience": 11,
+    "ambition": 1,
+    "ego": 1
+   }
   },
   {
    "id": "BNK-JGL",
@@ -5836,7 +6051,14 @@
    "noRecord": false,
    "clShare": 0.808,
    "lpPage": "Vincenzo (Ha Seung-min)",
-   "golId": "4942"
+   "golId": "4942",
+   "eccentricity": 51,
+   "traitBias": {
+    "temper": -7,
+    "resilience": -4,
+    "ambition": -6,
+    "ego": -12
+   }
   },
   {
    "id": "BNK-MID",
@@ -6025,7 +6247,14 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "VicLa",
-   "golId": "3326"
+   "golId": "3326",
+   "eccentricity": 21,
+   "traitBias": {
+    "temper": 9,
+    "resilience": -12,
+    "ambition": 2,
+    "ego": 4
+   }
   },
   {
    "id": "BNK-ADC",
@@ -6166,7 +6395,13 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "Noah (Oh Hyeon-taek)",
-   "golId": "3320"
+   "golId": "3320",
+   "traitBias": {
+    "temper": -1,
+    "resilience": -7,
+    "ambition": -1,
+    "ego": -2
+   }
   },
   {
    "id": "BNK-SUP",
@@ -6375,7 +6610,14 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "DuDu (Lee Dong-ju)",
-   "golId": "3082"
+   "golId": "3082",
+   "eccentricity": 9,
+   "traitBias": {
+    "temper": 1,
+    "resilience": 8,
+    "ambition": 12,
+    "ego": 5
+   }
   },
   {
    "id": "DNS-JGL",
@@ -6540,7 +6782,14 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "Cuzz",
-   "golId": "983"
+   "golId": "983",
+   "eccentricity": 2,
+   "traitBias": {
+    "temper": -6,
+    "resilience": 5,
+    "ambition": -8,
+    "ego": 4
+   }
   },
   {
    "id": "DNS-MID",
@@ -6693,7 +6942,14 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "Ucal",
-   "golId": "1504"
+   "golId": "1504",
+   "eccentricity": 35,
+   "traitBias": {
+    "temper": -5,
+    "resilience": 2,
+    "ambition": 1,
+    "ego": -2
+   }
   },
   {
    "id": "DNS-ADC",
@@ -6870,7 +7126,14 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "Deokdam",
-   "golId": "2508"
+   "golId": "2508",
+   "eccentricity": 30,
+   "traitBias": {
+    "temper": 10,
+    "resilience": -12,
+    "ambition": -12,
+    "ego": -12
+   }
   },
   {
    "id": "DNS-SUP",
@@ -7035,7 +7298,14 @@
    "noRecord": false,
    "clShare": 0.859,
    "lpPage": "Bluffing",
-   "golId": "5935"
+   "golId": "5935",
+   "eccentricity": 5,
+   "traitBias": {
+    "temper": -2,
+    "resilience": -1,
+    "ambition": 7,
+    "ego": 2
+   }
   },
   {
    "id": "DRX-TOP",
@@ -7408,7 +7678,14 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "Casting",
-   "golId": "4925"
+   "golId": "4925",
+   "eccentricity": 27,
+   "traitBias": {
+    "temper": -11,
+    "resilience": 3,
+    "ambition": -6,
+    "ego": 1
+   }
   },
   {
    "id": "BRO-JGL",
@@ -7573,7 +7850,14 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "GIDEON",
-   "golId": "3327"
+   "golId": "3327",
+   "eccentricity": 2,
+   "traitBias": {
+    "temper": -5,
+    "resilience": 1,
+    "ambition": 0,
+    "ego": -2
+   }
   },
   {
    "id": "BRO-MID",
@@ -7732,7 +8016,14 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "Roamer",
-   "golId": "3436"
+   "golId": "3436",
+   "eccentricity": 21,
+   "traitBias": {
+    "temper": -3,
+    "resilience": -8,
+    "ambition": -7,
+    "ego": -4
+   }
   },
   {
    "id": "BRO-ADC",
@@ -7909,7 +8200,14 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "Teddy",
-   "golId": "799"
+   "golId": "799",
+   "eccentricity": 20,
+   "traitBias": {
+    "temper": 3,
+    "resilience": 4,
+    "ambition": 9,
+    "ego": 1
+   }
   },
   {
    "id": "BRO-SUP",
@@ -8092,7 +8390,14 @@
    "noRecord": false,
    "clShare": 0,
    "lpPage": "Namgung",
-   "golId": "5382"
+   "golId": "5382",
+   "eccentricity": 19,
+   "traitBias": {
+    "temper": -4,
+    "resilience": -4,
+    "ambition": 3,
+    "ego": -2
+   }
   }
  ]
 }

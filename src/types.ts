@@ -56,6 +56,8 @@ export interface Player {
   age?: number
   /** 1-99 "기행": chance of an unusual but sensible item/spell choice. Derived from the ign when absent. */
   eccentricity?: number
+  /** Data-derived shift (points, about +-12) of the four hidden personality traits, from the player's real per-game stats; see psyche.personalityOf. */
+  traitBias?: { temper: number; resilience: number; ambition: number; ego: number }
   /** Generated prospect, not a real person. */
   virtual?: boolean
   realName?: string | null
