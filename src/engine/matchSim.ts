@@ -122,30 +122,30 @@ export { fmt as formatTime }
 * gold lead is and how the lead relates to game length. Nothing here is a game-length timer; length comes out of the state (lead, structures, buffs, death timers).
 */
 const TEMPO = {
-  blueSide: 0.06, // blue-side fight strength edge, tuned so equal teams win 55% on blue (real LCK: 53.6% of 1056 games in 2025-26, 56.5% of the 501 in 2026)
+  blueSide: 0.05, // blue-side fight strength edge, tuned so equal teams win 55% on blue (real LCK: 53.6% of 1056 games in 2025-26, 56.5% of the 501 in 2026)
   lateAt: 29, // minute at which a base attempt is neither early nor late
   goldK: 1.5, // gold lead -> fight strength (a player at +20% gold fights 30% stronger): leads carry, games snowball
   slope: 1.7, // fight win logit slope on the strength ratio
-  ls: 2.6, // how one-sided a won fight is (kills for the winner, few losses)
-  lk: 0.65, // overall kills per fight
+  ls: 3.4, // how one-sided a won fight is (kills for the winner, few losses)
+  lk: 0.47, // overall kills per fight
   dayK: 0.05, // per-game day form of a team (sd of ln strength)
   evRate: 0.3, // scale of the random mid-game event rate (fights also come from sieges, objectives and conversions)
-  prBase: 0.8, // free-tower chance of the attacker at an even gold ratio
+  prBase: 1.0, // free-tower chance of the attacker at an even gold ratio
   prEdge: 2.2, // ... per ln(gold ratio)
   prRate: 3, // wave-pressure attempts
   prGain: 3.8, // who pressures: logit gain on the gold ratio
-  cvBase: 0.65, // chance that a won fight takes a tower
+  cvBase: 0.8, // chance that a won fight takes a tower
   cvGold: 0.6, // ... per ln(gold ratio)
   cd: 20, // seconds between two structures taken by one side (sieging takes time; halved under a baron or elder buff)
   spread: 0.5, // preference for outer towers across the map before committing to a base
   deep: 0.3, // preference for the lane that is already deepest once the outer towers are gone
-  ihBase: 0.45, // inhibitor break chance at an even game around 27 min
+  ihBase: 0.62, // inhibitor break chance at an even game around 27 min
   ihGold: 2.5, // ... per ln(gold ratio)
-  ihT: 2, // ... how much later games raise it
-  ihMin: 0.02, // floor of the early-game multiplier
-  nxBias: -1, // logit offset of the nexus assault
+  ihT: 2.4, // ... how much later games raise it
+  ihMin: 0.01, // floor of the early-game multiplier
+  nxBias: -2.1, // logit offset of the nexus assault
   nxGold: 2.4, // ... per ln(gold ratio)
-  nxT: 3, // ... how much late games raise it
+  nxT: 4.4, // ... how much late games raise it
   rsK: 0.05, // ... per second of death timer above 40 s
   tgold: 1.5, // gold of a destroyed tower relative to the base amount
   sgBase: 0.06, // siege attempts per 10 s with no push under way
