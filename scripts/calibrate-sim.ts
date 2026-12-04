@@ -12,3 +12,10 @@ row('kills / game', s.kills, r.kills); row('kills / min', s.killsPerMin, r.kills
 row('towers', s.towers, r.towers); row('dragons', s.dragons, r.dragons); row('barons', s.barons, r.barons)
 row('inhibitors', s.inhibitors, r.inhibitors); row('heralds', s.heralds, r.heralds); row('winner with fewer kills', s.winnerFewerKills, r.winnerFewerKills)
 row('first tower (min)', s.firstTower, '11-14'); row('first dragon (min)', s.firstDragon, '6-8'); row('first baron (min)', s.firstBaron, '~25'); row('games with a baron', s.baronGames, '-'); row('blue win rate', s.blueWin, '~0.50')
+
+// the real relation between how big the winner's gold lead is and how long the game runs (draftPatterns.json, LCK 2025-26)
+import patterns from '../src/data/draftPatterns.json'
+const L = (patterns as unknown as { length: { over45: number; winnerLead: number; lengthVsLead: number; byLead: { from: number; to: number; share: number; minutes: number }[] } }).length
+row('over 45 min', s.over45, L.over45); row('winner gold lead (k)', s.winnerLead, L.winnerLead); row('corr(lead/min, length)', s.lengthVsLead, L.lengthVsLead)
+console.log('winner lead bucket     share sim/real   minutes sim/real')
+s.byLead.forEach((b, i) => console.log(`${String(b.from).padStart(4)}..${String(b.to).padEnd(3)}k`.padEnd(22), `${b.share.toFixed(2)}/${L.byLead[i].share.toFixed(2)}`.padEnd(15), `${b.minutes.toFixed(1)}/${L.byLead[i].minutes.toFixed(1)}`))

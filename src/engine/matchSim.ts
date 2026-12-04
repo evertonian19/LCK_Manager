@@ -110,6 +110,41 @@ const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n
 const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`
 export { fmt as formatTime }
 
+/**
+* Pace and decisiveness of the match model, calibrated against 1056 real LCK 2025-26 games (npm run calibrate-sim): length, kills, towers, how big the winner's
+* gold lead is and how the lead relates to game length. Nothing here is a game-length timer; length comes out of the state (lead, structures, buffs, death timers).
+*/
+const TEMPO = {
+  lateAt: 29, // minute at which a base attempt is neither early nor late
+  goldK: 1.5, // gold lead -> fight strength (a player at +20% gold fights 30% stronger): leads carry, games snowball
+  slope: 1.7, // fight win logit slope on the strength ratio
+  ls: 2.6, // how one-sided a won fight is (kills for the winner, few losses)
+  lk: 0.65, // overall kills per fight
+  dayK: 0.05, // per-game day form of a team (sd of ln strength)
+  evRate: 0.3, // scale of the random mid-game event rate (fights also come from sieges, objectives and conversions)
+  prBase: 0.8, // free-tower chance of the attacker at an even gold ratio
+  prEdge: 2.2, // ... per ln(gold ratio)
+  prRate: 3, // wave-pressure attempts
+  prGain: 3.8, // who pressures: logit gain on the gold ratio
+  cvBase: 0.65, // chance that a won fight takes a tower
+  cvGold: 0.6, // ... per ln(gold ratio)
+  cd: 20, // seconds between two structures taken by one side (sieging takes time; halved under a baron or elder buff)
+  spread: 0.5, // preference for outer towers across the map before committing to a base
+  deep: 0.3, // preference for the lane that is already deepest once the outer towers are gone
+  ihBase: 0.45, // inhibitor break chance at an even game around 27 min
+  ihGold: 2.5, // ... per ln(gold ratio)
+  ihT: 2, // ... how much later games raise it
+  ihMin: 0.02, // floor of the early-game multiplier
+  nxBias: -1, // logit offset of the nexus assault
+  nxGold: 2.4, // ... per ln(gold ratio)
+  nxT: 3, // ... how much late games raise it
+  rsK: 0.05, // ... per second of death timer above 40 s
+  tgold: 1.5, // gold of a destroyed tower relative to the base amount
+  sgBase: 0.06, // siege attempts per 10 s with no push under way
+  sgGold: 3.0, // who sieges: logit gain on the gold ratio
+  sgLead: 0.1, // extra siege rate per ln(gold ratio)
+  tempoK: 0.03, // siege/pressure tempo per point of early-minus-late comp phase
+}
 const level = (p: P) => 1 + LEVEL_XP.filter((x) => p.xp >= x).length
 const respawnSec = (p: P, t: number) => clamp(5 + level(p) * 1.5 + (t / 60) * 0.6, 8, 60)
 
@@ -192,7 +227,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
 
   // a team simply has a good or a bad day (+-3% in fights); its own stream keeps the main sequence unchanged
   const dayRng = new Rng(setup.seed * 6007 + 11)
-  const dayForm: Record<Side, number> = { blue: Math.exp(dayRng.gauss() * 0.016), red: Math.exp(dayRng.gauss() * 0.016) }
+  const dayForm: Record<Side, number> = { blue: Math.exp(dayRng.gauss() * TEMPO.dayK), red: Math.exp(dayRng.gauss() * TEMPO.dayK) }
 
   // --- world state ---
   const towerDown = { blue: [0, 0, 0], red: [0, 0, 0] }          // towers lost per lane by side
@@ -243,7 +278,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
   }
   const avgGold = () => parts.reduce((a, p) => a + p.gold, 0) / parts.length
   const strength = (p: P, now: number, kind: 'fight' | 'lane') => {
-    const gf = clamp(1 + 0.3 * (p.gold / avgGold() - 1), 0.82, 1.28)
+    const gf = clamp(1 + TEMPO.goldK * (p.gold / avgGold() - 1), 0.8, 1.4)
     // a good lane matchup matters while the lanes are being played (full until 14 min, gone by 20 min)
     const fade = clamp(1 - (now - 840) / 360, 0, 1)
     let lane = kind === 'lane' ? 1 + p.laneEdge * 0.6 * fade : 1
@@ -293,14 +328,14 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
     const noise = (ps: P[]) => Math.exp(rng.gauss() * 0.09 * (1 + (100 - ps.reduce((a, p) => a + p.consistency, 0) / ps.length) / 120))
     const A = strSide('blue', bluePs, 'red') * noise(bluePs)
     const B = strSide('red', redPs, 'blue') * noise(redPs)
-    const pw = 1 / (1 + Math.exp(-2.0 * Math.log(A / B)))
+    const pw = 1 / (1 + Math.exp(-TEMPO.slope * Math.log(A / B)))
     const w: Side = rng.chance(pw) ? 'blue' : 'red'
     const W = w === 'blue' ? bluePs : redPs, L = w === 'blue' ? redPs : bluePs
     const margin = Math.abs(pw - 0.5) * 2
     const solo = bluePs.length === 1 && redPs.length === 1
-    let lossCount = solo ? 1 : clamp(Math.round(L.length * (0.2 + 0.5 * margin) + rng.gauss() * 0.5), 1, L.length)
+    let lossCount = solo ? 1 : clamp(Math.round(L.length * (0.2 + 0.5 * margin * TEMPO.ls) * TEMPO.lk + rng.gauss() * 0.5), 1, L.length)
     if (kind === 'gank') lossCount = Math.min(lossCount, 2)
-    let winLoss = solo ? 0 : clamp(Math.round(W.length * Math.max(0, 0.36 - 0.5 * margin) + rng.gauss() * 0.45), 0, Math.max(0, W.length - 1))
+    let winLoss = solo ? 0 : clamp(Math.round(W.length * Math.max(0, 0.36 - 0.5 * margin * TEMPO.ls) + rng.gauss() * 0.45), 0, Math.max(0, W.length - 1))
     if (kind === 'gank') winLoss = Math.min(winLoss, 1)
 
     const pickVictims = (group: P[], n: number) => {
@@ -372,21 +407,33 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
   }
 
   // ---- structures ----
-  const INHIB_FROM = 1200, NEXUS_FROM = 1380 // pro games rarely end before ~24 min: inhibitors need a real push, the nexus a won fight
-  const bestLane = (s: Side): Lane => {
-    // lane where this side has the most push (closest to enemy base)
-    const sign = s === 'blue' ? 1 : -1
-    const scores = LANES.map((_, i) => lanePush[i] * sign + rng.range(0, 0.25))
+  const INHIB_FROM = 840, NEXUS_FROM = 1260 // physical floors only (turret plating ends at 14:00; the shortest real LCK game 2025-26 lasted 21:55); when a base falls is decided by the game state below
+  /** ln(gold ratio): positive when `s` is ahead. */
+  /** -1.2 (early) .. 1.5 (long game): items are complete, death timers near a minute and vision is thin, so late attempts are held less often. */
+  const lateness = (now: number) => clamp((now / 60 - TEMPO.lateAt) / 8, -1.2, 1.5)
+  const goldLead = (s: Side) => Math.log(Math.max(1, teamGold(s)) / Math.max(1, teamGold(other(s))))
+  /** Mean macro skill of the players who are alive: how well the team closes out a game. */
+  const closing = (s: Side, now: number) => { const a = alive(s, now); return a.length ? a.reduce((x, p) => x + p.macroSkill, 0) / a.length : 1 }
+  const bestLane = (s: Side, now: number = t): Lane => {
+    // lane where this side has the most push (closest to enemy base); a lane whose inhibitor is already down is not worth another attempt
+    const sign = s === 'blue' ? 1 : -1, d = other(s)
+    const outerLeft = towerDown[d].some((v) => v === 0)
+    const scores = LANES.map((_, i) => lanePush[i] * sign + rng.range(0, 0.25) + (towerDown[d][i] === 0 ? (outerLeft ? TEMPO.spread : 0) : outerLeft ? -TEMPO.spread : TEMPO.deep * towerDown[d][i]) - (inhibUp[d][i] > now ? 0.8 : 0)) // outer towers across the map first, then the team commits to one lane: stomps do not run down a single lane
     return LANES[scores.indexOf(Math.max(...scores))]
   }
+  // sieging takes time (clearing the wave, walking, the structure's health): a side takes one structure every so often, a bit faster under a baron or elder buff
+  const lastStructure: Record<Side, number> = { blue: -999, red: -999 }
+  const structureGap = (att: Side, now: number) => TEMPO.cd * ((baronBuff?.side === att && now < baronBuff.until) || (elderBuff?.side === att && now < elderBuff.until) ? 0.5 : 1)
   function takeTower(att: Side, lane: Lane, now: number, who?: P): boolean {
     const def = other(att), li = laneIdx(lane)
     const tier = towerDown[def][li]
-    if (tier >= 3) return takeInhib(att, lane, now)
+    if (now - lastStructure[att] < structureGap(att, now)) return false
+    if (tier >= 3) { const ok = takeInhib(att, lane, now); if (ok) lastStructure[att] = now; return ok }
+    lastStructure[att] = now
     towerDown[def][li]++
     cnt.towers[att]++
-    side$(att).forEach((p) => addGold(p, 90))
-    if (who) addGold(who, 150)
+    side$(att).forEach((p) => addGold(p, 90 * TEMPO.tgold))
+    if (who) addGold(who, 150 * TEMPO.tgold)
     const [x, y] = towerPos(def, lane, tier)
     const names = ['1차', '2차', '억제기']
     push({ t: now, type: 'tower', side: att, x, y, lane, text: `${teamName(att)}, ${lane === 'BOT' ? '바텀' : lane === 'MID' ? '미드' : '탑'} ${names[tier]} 타워 파괴` })
@@ -396,6 +443,9 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
   function takeInhib(att: Side, lane: Lane, now: number): boolean {
     const def = other(att), li = laneIdx(lane)
     if (inhibUp[def][li] > now || (now < INHIB_FROM && !(baronBuff?.side === att && now < baronBuff.until))) return false
+    // breaking an inhibitor needs the edge: a gold lead, more players alive, a buff
+    const buffs = (baronBuff?.side === att && now < baronBuff.until ? 0.25 : 0) + (elderBuff?.side === att && now < elderBuff.until ? 0.3 : 0)
+    if (!rng.chance(clamp((TEMPO.ihBase + TEMPO.ihGold * goldLead(att) + 0.08 * (alive(att, now).length - alive(def, now).length) + buffs) * clamp(1 + TEMPO.ihT * lateness(now), TEMPO.ihMin, 1.5), 0.08, 0.95))) return false
     inhibUp[def][li] = now + 300
     inhibDownEver[def][li] = true
     const [x, y] = towerPos(def, lane, 2)
@@ -407,9 +457,11 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
   function tryNexus(att: Side, now: number, deadEnemies: number): boolean {
     const def = other(att)
     if (!inhibIsDown(def, now) || now < NEXUS_FROM) return false
-    const p = deadEnemies >= 4 ? 0.95 : deadEnemies >= 3 ? 0.85 : deadEnemies >= 2 ? 0.5 : deadEnemies >= 1 ? 0.08 : 0.01
-    // a long stalemate gets resolved eventually: the pressure on the base keeps growing
-    if (!rng.chance(Math.min(0.97, p * (1 + Math.max(0, now / 60 - 22) * 0.45)))) return false
+    // the assault succeeds more often with defenders dead, more attackers alive, a gold lead, buffs, several inhibitors open and a better closing team
+    const buffs = (baronBuff?.side === att && now < baronBuff.until ? 0.7 : 0) + (elderBuff?.side === att && now < elderBuff.until ? 0.9 : 0)
+    const open = inhibUp[def].filter((u) => u > now).length
+    const x = 1.45 * (deadEnemies - 2) + 0.3 * (alive(att, now).length - 3) + TEMPO.nxGold * goldLead(att) + buffs + 0.4 * (open - 1) + 0.8 * Math.log(closing(att, now) / closing(def, now)) + TEMPO.rsK * (respawnSec(side$(def)[0], now) - 40) + TEMPO.nxBias + TEMPO.nxT * lateness(now) // death timers grow with the game, so a late pick-off keeps the base open longer
+    if (!rng.chance((deadEnemies < 1 ? 0.1 : 1) / (1 + Math.exp(-x)))) return false
     winner = att
     cnt.towers[att] += 2 // the two nexus towers fall before the nexus
     for (const k of [0, 1]) push({ t: now + 2 + k * 2, type: 'tower', side: att, x: BASE[def][0], y: BASE[def][1], lane: 'MID', text: `${teamName(att)}, 넥서스 타워 파괴` })
@@ -423,19 +475,22 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
     const dead = alive(L, now + 1).length
     const deadN = 5 - dead
     if (deadN < 2) return
-    // objective first
     const buffed = baronBuff?.side === w && now < baronBuff.until
-    if (!buffed && rng.chance(0.5) && takeAvailableObjective(w, now, true)) return
-    if (tryNexus(w, now, deadN)) return
-    const lns = lane ? lane : bestLane(w)
+    // spend the won fight where it is worth most: with an inhibitor open and three or more dead the base is the prize, otherwise an objective is often taken first
+    const open = inhibIsDown(L, now)
+    if (!buffed && rng.chance(open && deadN >= 3 ? 0.1 : 0.5) && takeAvailableObjective(w, now, true)) return
+    const lns = lane && !(towerDown[L][laneIdx(lane)] >= 3 && inhibUp[L][laneIdx(lane)] > now) ? lane : bestLane(w, now)
     const chain = deadN >= 4 ? 4 : deadN >= 3 ? 3 : 2
     const ward = alive(w, now + 1)
     const who = ward.length ? rng.pick(ward) : undefined
+    let taken = 0
     for (let i = 0; i < chain; i++) {
       if (winner) return
-      if (now < 540 || !rng.chance(0.7 - i * 0.1 + (baronBuff?.side === w && now < baronBuff.until ? 0.3 : 0))) break
-      takeTower(w, lns, now + 3 + i * 5, who)
+      const pc = clamp(TEMPO.cvBase + 0.12 * (deadN - 2) + TEMPO.cvGold * goldLead(w) - 0.1 * i + (buffed ? 0.3 : 0), 0.15, 0.95)
+      if (now < 540 || !rng.chance(pc)) break
+      if (takeTower(w, lns, now + 3 + i * 5, who)) taken++
     }
+    if (!winner) tryNexus(w, now + 3 + taken * 5, deadN) // the same fight can break an inhibitor and then end the game
   }
 
   // ---- objectives ----
@@ -470,7 +525,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       heraldTaken = true; cnt.heralds[w]++
       side$(w).forEach((p) => addGold(p, 100))
       push({ t: now, type: 'herald', side: w, x: pos[0], y: pos[1], text: `${teamName(w)}, 전령 처치` })
-      if (rng.chance(0.4)) takeTower(w, bestLane(w), now + 12)
+      if (rng.chance(teamGold(w) >= teamGold(other(w)) * 0.97 ? 0.4 : 0.15)) takeTower(w, bestLane(w, now), now + 12) // the free tower goes mostly to the side that is not behind
     } else {
       const n = rng.chance(0.55) ? 3 : rng.chance(0.6) ? 2 : 1
       const got = Math.min(n, grubsLeft)
@@ -490,7 +545,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
     const kind = objectiveAvailable(now)
     if (!kind) return false
     // teams with better macro calls make the big objective attempts more often
-    if ((kind === 'baron' || kind === 'elder') && !rng.chance(clamp(0.38 + 0.15 * (parts.reduce((a, p) => a + p.macroSkill, 0) / parts.length - 1), 0.25, 0.55))) return false
+    if ((kind === 'baron' || kind === 'elder') && !rng.chance(clamp(0.34 + 0.15 * (parts.reduce((a, p) => a + p.macroSkill, 0) / parts.length - 1) + 0.04 * Math.abs(alive('blue', now).length - alive('red', now).length) + 0.35 * Math.abs(Math.log(Math.max(1, teamGold('blue')) / Math.max(1, teamGold('red')))), 0.22, 0.7))) return false
     const pos = kind === 'dragon' || kind === 'elder' ? OBJ_POS.dragon : OBJ_POS.baron
     const aliveB = alive('blue', now), aliveR = alive('red', now)
     if (aliveB.length === 0 && aliveR.length === 0) return false
@@ -612,13 +667,14 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
     }
 
     for (const p of parts) p.conf += (p.confBase - p.conf) * 0.02 // confidence drifts back to its baseline
-    const nEvents = rng.chance(m < 4 ? 0.012 : m < 10 ? 0.034 : m < 20 ? 0.04 : 0.033) ? 1 : 0
+    const nEvents = rng.chance((m < 4 ? 0.012 : m < 10 ? 0.034 : m < 20 ? 0.04 : 0.033) * TEMPO.evRate) ? 1 : 0
     for (let k = 0; k < nEvents && !winner; k++) event(now + rng.range(0, 8))
     // planned objective check every tick once up
     if (!winner && objectiveAvailable(now) && rng.chance((m < 9 ? 0.09 : 0.22) * cfx('objective'))) contestObjective(now + rng.range(0, 6))
+    const tempo = (at: number) => clamp(1 + TEMPO.tempoK * (((comp.blue.phase.early + comp.red.phase.early) - (comp.blue.phase.late + comp.red.phase.late)) / 2) * (at < 1800 ? 1 : -0.5), 0.85, 1.15) // early comps push earlier, scaling comps later
     const pushing = inhibIsDown('blue', now) || inhibIsDown('red', now) || (!!baronBuff && now < baronBuff.until)
-    if (!winner && m > 14 && rng.chance((pushing ? 0.11 + Math.min(0.1, Math.max(0, m - 26) * 0.012) : 0.02) * cfx('siege'))) siege(now + rng.range(0, 8))
-    if (!winner && m > 9 && rng.chance(m < 22 ? 0.12 : 0.1)) pressure(now + rng.range(0, 8))
+    if (!winner && m > 14 && rng.chance((TEMPO.sgBase + (pushing ? 0.11 : 0) + clamp(Math.abs(goldLead('blue')) * TEMPO.sgLead, 0, 0.1)) * cfx('siege') * tempo(now))) siege(now + rng.range(0, 8))
+    if (!winner && m > 9 && rng.chance((m < 22 ? 0.12 : 0.1) * TEMPO.prRate)) pressure(now + rng.range(0, 8))
   }
 
   function event(now: number) {
@@ -760,14 +816,16 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
   /** A side with the lead takes structures without a full fight (wave pressure, split push, enemy rotating late). */
   function pressure(now: number) {
     const gB = teamGold('blue'), gR = teamGold('red')
-    const att: Side = rng.chance(1 / (1 + Math.exp(-3.8 * (Math.log(gB / gR) + 0.9 * Math.log(side$('blue').reduce((a, q) => a + q.macroSkill, 0) / side$('red').reduce((a, q) => a + q.macroSkill, 0)))))) ? 'blue' : 'red'
+    const att: Side = rng.chance(1 / (1 + Math.exp(-TEMPO.prGain * (Math.log(gB / gR) + 0.9 * Math.log(side$('blue').reduce((a, q) => a + q.macroSkill, 0) / side$('red').reduce((a, q) => a + q.macroSkill, 0)))))) ? 'blue' : 'red'
     const aA = alive(att, now)
     if (aA.length < 2) return
-    const l = bestLane(att)
+    const l = bestLane(att, now)
     const defenders = alive(other(att), now)
-    if (defenders.length >= 4 && rng.chance(0.9)) return // enemy was set up to defend
+    // free structures come to the side with the edge, and mostly while the defenders are not all back: a team set up to defend stops the wave
+    const setUp = defenders.length >= 4 ? 0.12 : defenders.length === 3 ? 0.45 : 0.85
+    if (!rng.chance(setUp * clamp(TEMPO.prBase + TEMPO.prEdge * goldLead(att), 0.2, 1))) return
     const tier = towerDown[other(att)][laneIdx(l)]
-    if ((tier >= 1 && now < 900) || (tier >= 2 && now < 1140)) return // inner towers do not fall to wave pressure early
+    if ((tier >= 1 && now < 900) || (tier >= 2 && now < 1020)) return // inner towers do not fall to wave pressure early
     takeTower(att, l, now + 4, rng.pick(aA))
     if (!winner && defenders.length <= 2) tryNexus(att, now + 8, 5 - defenders.length)
   }
@@ -776,13 +834,13 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
     // The side with the stronger current state (and any buff) pushes into the enemy's base.
     const sB = side$('blue').reduce((a, p) => a + strength(p, now, 'fight'), 0) * buff('blue', now)
     const sR = side$('red').reduce((a, p) => a + strength(p, now, 'fight'), 0) * buff('red', now)
-    const att: Side = rng.chance(1 / (1 + Math.exp(-4.5 * Math.log(sB / sR)))) ? 'blue' : 'red'
+    const att: Side = rng.chance(1 / (1 + Math.exp(-(4.5 * Math.log(sB / sR) + TEMPO.sgGold * goldLead('blue'))))) ? 'blue' : 'red'
     const aA = alive(att, now), aD = alive(other(att), now)
     if (aA.length < 3) return
-    const l = bestLane(att)
+    const l = bestLane(att, now)
     const defTier = towerDown[other(att)][laneIdx(l)]
     const pos = defTier >= 3 ? BASE[other(att)] : towerPos(other(att), l, Math.min(2, defTier))
-    if (aD.length >= 2 && rng.chance(0.75)) {
+    if (aD.length >= 3 || (aD.length === 2 && rng.chance(0.7))) { // defenders in place: a fight; otherwise the structure falls without one
       const f = resolveFight(att === 'blue' ? aA : aD, att === 'blue' ? aD : aA, 'siege', jitter(pos, 0.03), now, l)
       if (f && f.winner === att) convert(att, f, l, now + 10)
     } else {
