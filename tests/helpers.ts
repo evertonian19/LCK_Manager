@@ -9,7 +9,7 @@ import type { Side } from '../src/types'
 export const roster = (t: string) => rosterOf(t)
 
 /** AI-drafted game between two teams; `extra` adds condition / focus to the match setup. */
-export function playGame(blueId: string, redId: string, seed: number, extra: Partial<Pick<MatchSetup, 'condition' | 'focus'>> = {}): MatchResult {
+export function playGame(blueId: string, redId: string, seed: number, extra: Partial<Pick<MatchSetup, 'condition' | 'focus' | 'growth' | 'confidence'>> = {}): MatchResult {
   const rng = new Rng(seed)
   let d = newDraft()
   while (!isDone(d)) {

@@ -26,6 +26,8 @@ export interface MatchSetup {
   growth?: Record<string, Partial<PlayerAttrs>>
   /** Coach tactics bonus per side (about -2%..+2% on macro play). */
   coachEdge?: { blue: number; red: number }
+  /** Confidence going into the game, -1 (shaken) .. +1 (flying), e.g. from series momentum. Small effect: at most +-2% skill. */
+  confidence?: Record<string, number>
 }
 
 export type EventType = 'kill' | 'fight' | 'dragon' | 'grubs' | 'herald' | 'baron' | 'elder' | 'tower' | 'inhib' | 'nexus' | 'steal' | 'item' | 'quirk'
@@ -77,6 +79,8 @@ interface P {
   gold: number; xp: number; kills: number; deaths: number; assists: number; cs: number
   dmgDealt: number; dmgTaken: number; vision: number
   respawnAt: number; streak: number; pos: XY; home: Lane | 'JGL'
+  /** In-game confidence (-1.5..1.5): starts from mental/series momentum, rises with kills and objectives, falls with deaths; +-2% strength. */
+  conf: number; confBase: number
   csm: number                  // this player's creep score per minute over a whole game (role norm blended with his real record)
   build: number[]; items: number[]; bought: number; core: number; nextBack: number
   spells: SpellPair; quirk: string | null
@@ -117,11 +121,11 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       const ps = pl.poolStats?.[slot.champId]
       const record = ps && ps.games >= 3 ? ((ps.wins / ps.games - 0.5) * 0.08 + clamp((ps.kda - 3) * 0.004, -0.015, 0.02)) * Math.min(1, ps.games / 10) : 0
       let champFit = (0.84 + 0.16 * (mastery / 100)) * posFit * tierPower(patch, ch.id) * (1 + metaFit(patch, ch) * 0.05) * (1 + record)
-      const sk = (v: number) => Math.exp((v - 78) / 95)
+      const sk = (v: number) => Math.exp((v - 78) / 150)
       // condition (0-100, 60 neutral): tired / low-morale players are weaker and less consistent
       const cond = setup.condition?.[pl.id] ?? 60
       const sigma = (0.02 + ((100 - a.consistency) / 100) * 0.22) * (1 + clamp((60 - cond) / 120, -0.2, 0.5))
-      const form = clamp(1 + rng.gauss() * sigma + (pl.form - 50) / 1000 + (cond - 60) / 600, 0.78, 1.22)
+      const form = clamp(1 + rng.gauss() * sigma + (pl.form - 50) / 1000 + (cond - 60) / 600 + 0.03 * ((a.consistency - 60) / 40), 0.78 + 0.05 * ((a.consistency - 60) / 40), 1.22)
       const baseCsm = ROLE_CSM[ROLES[i]], st = pl.stats
       const csm = st && st.games >= 8 && st.csm > 0 ? clamp(0.7 * st.csm + 0.3 * baseCsm, baseCsm * 0.75, baseCsm * 1.25) : baseCsm
       let build = buildFor(ch, ROLES[i])
@@ -139,6 +143,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       const phase = (k: 'early' | 'mid' | 'late') =>
         0.9 + 0.2 * ((k === 'early' ? ch.traits.early : k === 'late' ? ch.traits.scaling : (ch.traits.engage + ch.traits.objective + ch.traits.pick) / 3) / 10)
       const idx = (side === 'blue' ? 0 : 5) + i
+      const confBase0 = clamp((a.mental - 70) / 80 + (setup.confidence?.[pl.id] ?? 0) * 0.8, -1, 1)
       parts.push({
         idx, side, role: ROLES[i], playerId: pl.id, ign: pl.ign, champId: ch.id, champName: ch.name,
         fightSkill: sk(a.teamfight * 0.45 + a.mechanics * 0.3 + a.mental * 0.25) * (focus === 'objective' ? 0.98 : 1),
@@ -151,6 +156,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
         dmgW: ROLE_DMG[ROLES[i]] * (0.85 + ch.traits.burst * 0.03 + ch.traits.scaling * 0.01), splitPush: ch.traits.splitPush,
         gold: 500, xp: 0, kills: 0, deaths: 0, assists: 0, cs: 0, dmgDealt: 0, dmgTaken: 0, vision: 0,
         respawnAt: 0, streak: 0, pos: [...BASE[side]] as XY, home: HOME[ROLES[i]],
+        conf: confBase0, confBase: confBase0,
       })
     })
   }
@@ -159,6 +165,10 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
     blue: analyzeComp(setup.blue.slots.map((s) => s.champId)),
     red: analyzeComp(setup.red.slots.map((s) => s.champId)),
   }
+
+  // a team simply has a good or a bad day (+-3% in fights); its own stream keeps the main sequence unchanged
+  const dayRng = new Rng(setup.seed * 6007 + 11)
+  const dayForm: Record<Side, number> = { blue: Math.exp(dayRng.gauss() * 0.016), red: Math.exp(dayRng.gauss() * 0.016) }
 
   // --- world state ---
   const towerDown = { blue: [0, 0, 0], red: [0, 0, 0] }          // towers lost per lane by side
@@ -209,7 +219,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
   }
   const avgGold = () => parts.reduce((a, p) => a + p.gold, 0) / parts.length
   const strength = (p: P, now: number, kind: 'fight' | 'lane') => {
-    const gf = clamp(1 + 0.4 * (p.gold / avgGold() - 1), 0.78, 1.35)
+    const gf = clamp(1 + 0.3 * (p.gold / avgGold() - 1), 0.82, 1.28)
     // a good lane matchup matters while the lanes are being played (full until 14 min, gone by 20 min)
     const fade = clamp(1 - (now - 840) / 360, 0, 1)
     let lane = kind === 'lane' ? 1 + p.laneEdge * 0.6 * fade : 1
@@ -219,7 +229,11 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
     const avgCore = parts.reduce((a, q) => a + q.core, 0) / parts.length
     const trait = p.core <= 1 ? p.early : p.core >= 3 ? p.late : p.mid
     const itemF = clamp(1 + 0.018 * (p.core - avgCore) * (1 + (trait - 1) * 3), 0.94, 1.07)
-    return (kind === 'fight' ? p.fightSkill : p.laneSkill) * p.champFit * p.form * phaseOf(p, now) * gf * lane * itemF
+    // early skirmishes are won by laning skill, late fights by teamfighting; aggression helps early (first blood) and costs late
+    const m = now / 60, we = clamp((14 - m) / 10, 0, 1), wl = clamp((m - 18) / 12, 0, 1), ag = (p.aggression - 60) / 40
+    const base = kind === 'fight' ? Math.pow(p.fightSkill, 1 - 0.5 * we) * Math.pow(p.laneSkill, 0.5 * we) : p.laneSkill
+    const agF = 1 + 0.07 * ag * we - 0.03 * ag * wl
+    return base * agF * (1 + 0.02 * clamp(p.conf, -1.5, 1.5)) * p.champFit * p.form * phaseOf(p, now) * gf * lane * itemF
   }
   // champions that win together (pro duo stats): at most +-2% fight strength
   const synBonus = Object.fromEntries((['blue', 'red'] as Side[]).map((sd) => {
@@ -251,11 +265,11 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       if (kind === 'siege') return 1 + 0.015 * (a.poke - b.poke) + 0.006 * (a.engage - b.engage)
       return 1 + 0.016 * (a.pick - b.pick) + 0.006 * (a.burst - b.burst) // skirmish / gank
     }
-    const strSide = (s: Side, ps: P[], o: Side) => ps.reduce((a, p) => a + strength(p, now, 'fight'), 0) * buff(s, now) * eng(s, o) * dmgBalancePenalty(s, now) * (1 + synBonus[s])
+    const strSide = (s: Side, ps: P[], o: Side) => ps.reduce((a, p) => a + strength(p, now, 'fight'), 0) * buff(s, now) * eng(s, o) * dmgBalancePenalty(s, now) * (1 + synBonus[s]) * dayForm[s]
     const noise = (ps: P[]) => Math.exp(rng.gauss() * 0.09 * (1 + (100 - ps.reduce((a, p) => a + p.consistency, 0) / ps.length) / 120))
     const A = strSide('blue', bluePs, 'red') * noise(bluePs)
     const B = strSide('red', redPs, 'blue') * noise(redPs)
-    const pw = 1 / (1 + Math.exp(-2.4 * Math.log(A / B)))
+    const pw = 1 / (1 + Math.exp(-2.0 * Math.log(A / B)))
     const w: Side = rng.chance(pw) ? 'blue' : 'red'
     const W = w === 'blue' ? bluePs : redPs, L = w === 'blue' ? redPs : bluePs
     const margin = Math.abs(pw - 0.5) * 2
@@ -309,6 +323,8 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
         assistants.forEach((a) => { a.assists++; addGold(a, (bounty * 0.35) / Math.max(1, assistants.length) + 40) })
         killer.xp += 130; assistants.forEach((a) => (a.xp += 90))
         v.deaths++; v.streak = 0
+        killer.conf = clamp(killer.conf + 0.14, -1.5, 1.5); assistants.forEach((a) => (a.conf = clamp(a.conf + 0.05, -1.5, 1.5)))
+        v.conf = clamp(v.conf - 0.18 * (1.35 - v.mental / 100), -1.5, 1.5) // a steady head takes a death better
         v.respawnAt = now + off + respawnSec(v, now)
         push({
           t: now + off, type: 'kill', side: killerSide, x: site[0], y: site[1], lane, killer: killer.idx, victim: v.idx, assists: assistants.map((a) => a.idx),
@@ -369,7 +385,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
     if (!inhibIsDown(def, now) || now < NEXUS_FROM) return false
     const p = deadEnemies >= 4 ? 0.95 : deadEnemies >= 3 ? 0.85 : deadEnemies >= 2 ? 0.5 : deadEnemies >= 1 ? 0.08 : 0.01
     // a long stalemate gets resolved eventually: the pressure on the base keeps growing
-    if (!rng.chance(Math.min(0.97, p * (1 + Math.max(0, now / 60 - 24) * 0.35)))) return false
+    if (!rng.chance(Math.min(0.97, p * (1 + Math.max(0, now / 60 - 22) * 0.45)))) return false
     winner = att
     cnt.towers[att] += 2 // the two nexus towers fall before the nexus
     for (const k of [0, 1]) push({ t: now + 2 + k * 2, type: 'tower', side: att, x: BASE[def][0], y: BASE[def][1], lane: 'MID', text: `${teamName(att)}, 넥서스 타워 파괴` })
@@ -412,7 +428,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
     if (kind === 'dragon') {
       const type = dragonKinds[Math.min(cnt.dragons.blue + cnt.dragons.red, dragonKinds.length - 1)]
       cnt.dragons[w]++; nextDragon = now + 300; dragonLog.push(type)
-      side$(w).forEach((p) => addGold(p, 40))
+      side$(w).forEach((p) => { addGold(p, 40); p.conf = clamp(p.conf + 0.05, -1.5, 1.5) })
       push({ t: now, type: 'dragon', side: w, x: pos[0], y: pos[1], big: true, text: `${teamName(w)}, ${type} 드래곤 처치${stolen ? ' (스틸!)' : ''} [${cnt.dragons[w]}]` })
       if (cnt.dragons[w] >= 4) {
         soulSide = w; elderAt = now + 360
@@ -424,7 +440,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       push({ t: now, type: 'elder', side: w, x: pos[0], y: pos[1], big: true, text: `${teamName(w)}, 장로 드래곤 처치${stolen ? ' (스틸!)' : ''}` })
     } else if (kind === 'baron') {
       cnt.barons[w]++; nextBaron = now + 600; baronBuff = { side: w, until: now + 180 }
-      side$(w).forEach((p) => addGold(p, 300))
+      side$(w).forEach((p) => { addGold(p, 300); p.conf = clamp(p.conf + 0.12, -1.5, 1.5) })
       push({ t: now, type: 'baron', side: w, x: pos[0], y: pos[1], big: true, text: `${teamName(w)}, 내셔 남작 처치${stolen ? ' (스틸!)' : ''}` })
     } else if (kind === 'herald') {
       heraldTaken = true; cnt.heralds[w]++
@@ -455,7 +471,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
     const aliveB = alive('blue', now), aliveR = alive('red', now)
     if (aliveB.length === 0 && aliveR.length === 0) return false
     const macro = (s: Side) => alive(s, now).reduce((a, p) => a + p.macroSkill * (p.role === 'JGL' ? 1.6 : p.role === 'SUP' ? 1.2 : 1), 0) * (1 + 0.02 * comp[s].traits.objective)
-    const tb = macro('blue') * rng.range(0.85, 1.15), tr = macro('red') * rng.range(0.85, 1.15)
+    const tb = macro('blue') * rng.range(0.78, 1.22), tr = macro('red') * rng.range(0.78, 1.22)
     const attacker: Side = tb >= tr ? 'blue' : 'red'
     const defenderAlive = alive(other(attacker), now)
     const contestP = kind === 'grubs' ? 0.3 : kind === 'herald' ? 0.4 : 0.55
@@ -551,7 +567,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
     for (const p of parts) {
       const isAlive = p.respawnAt <= now
       if (!isAlive) { p.xp += 8; shop(p, now); continue }
-      const csGain = (p.csm / 6) * csPhase(m) * (0.93 + 0.07 * p.laneSkill) * Math.exp(rng.gauss() * 0.1)
+      const csGain = (p.csm / 6) * csPhase(m) * (0.88 + 0.12 * p.laneSkill) * Math.exp(rng.gauss() * 0.1)
       p.cs += csGain
       p.gold += (m >= 1.83 ? 20.4 : 0) + csGain * 21 + (p.role === 'SUP' && m >= 3 ? 8 : 0) + ROLE_AMBIENT[p.role]
       if (m >= 1.4) p.xp += 96 * (p.role === 'SUP' ? 0.82 : p.role === 'JGL' ? 0.95 : 1)
@@ -571,13 +587,14 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       }
     }
 
+    for (const p of parts) p.conf += (p.confBase - p.conf) * 0.02 // confidence drifts back to its baseline
     const nEvents = rng.chance(m < 4 ? 0.012 : m < 10 ? 0.034 : m < 20 ? 0.04 : 0.033) ? 1 : 0
     for (let k = 0; k < nEvents && !winner; k++) event(now + rng.range(0, 8))
     // planned objective check every tick once up
     if (!winner && objectiveAvailable(now) && rng.chance(m < 9 ? 0.09 : 0.22)) contestObjective(now + rng.range(0, 6))
     const pushing = inhibIsDown('blue', now) || inhibIsDown('red', now) || (!!baronBuff && now < baronBuff.until)
-    if (!winner && m > 14 && rng.chance(pushing ? 0.09 + Math.min(0.1, Math.max(0, m - 26) * 0.012) : 0.02)) siege(now + rng.range(0, 8))
-    if (!winner && m > 9 && rng.chance(m < 22 ? 0.1 : 0.09)) pressure(now + rng.range(0, 8))
+    if (!winner && m > 14 && rng.chance(pushing ? 0.11 + Math.min(0.1, Math.max(0, m - 26) * 0.012) : 0.02)) siege(now + rng.range(0, 8))
+    if (!winner && m > 9 && rng.chance(m < 22 ? 0.12 : 0.1)) pressure(now + rng.range(0, 8))
   }
 
   function event(now: number) {
@@ -592,7 +609,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       skirmish: m >= 6 ? 1.0 : 0.2,
       fight: m >= 11 ? 0.8 + 0.12 * Math.min(10, (comp.blue.traits.engage + comp.red.traits.engage) / 2) : 0,
       split: m >= 12 ? 0.35 * ((comp.blue.traits.splitPush + comp.red.traits.splitPush) / 8) : 0,
-      throwFight: m >= 16 && Math.max(gB0, gR0) > Math.min(gB0, gR0) * 1.1 ? 1.0 * clamp(1 + (68 - leadMental) / 25, 0.4, 2.2) : 0,
+      throwFight: m >= 16 && Math.max(gB0, gR0) > Math.min(gB0, gR0) * 1.1 ? 1.0 * clamp(1 + (68 - leadMental) / 25, 0.4, 2.2) * clamp(1 + (60 - side$(lead).reduce((x, p) => x + p.consistency, 0) / 5) / 80, 0.7, 1.4) : 0,
       backdoor: m >= 22 ? 0.9 * ((comp.blue.traits.splitPush + comp.red.traits.splitPush) / 10) : 0,
     }
     const entries = Object.entries(w) as [keyof typeof w, number][]
@@ -719,7 +736,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
   /** A side with the lead takes structures without a full fight (wave pressure, split push, enemy rotating late). */
   function pressure(now: number) {
     const gB = teamGold('blue'), gR = teamGold('red')
-    const att: Side = rng.chance(1 / (1 + Math.exp(-5 * Math.log(gB / gR)))) ? 'blue' : 'red'
+    const att: Side = rng.chance(1 / (1 + Math.exp(-3.8 * (Math.log(gB / gR) + 0.9 * Math.log(side$('blue').reduce((a, q) => a + q.macroSkill, 0) / side$('red').reduce((a, q) => a + q.macroSkill, 0)))))) ? 'blue' : 'red'
     const aA = alive(att, now)
     if (aA.length < 2) return
     const l = bestLane(att)
@@ -735,7 +752,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
     // The side with the stronger current state (and any buff) pushes into the enemy's base.
     const sB = side$('blue').reduce((a, p) => a + strength(p, now, 'fight'), 0) * buff('blue', now)
     const sR = side$('red').reduce((a, p) => a + strength(p, now, 'fight'), 0) * buff('red', now)
-    const att: Side = rng.chance(1 / (1 + Math.exp(-6 * Math.log(sB / sR)))) ? 'blue' : 'red'
+    const att: Side = rng.chance(1 / (1 + Math.exp(-4.5 * Math.log(sB / sR)))) ? 'blue' : 'red'
     const aA = alive(att, now), aD = alive(other(att), now)
     if (aA.length < 3) return
     const l = bestLane(att)
