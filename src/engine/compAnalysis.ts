@@ -1,5 +1,6 @@
 import { CHAMP_BY_ID } from '../data'
 import type { Traits } from '../types'
+import patterns from '../data/draftPatterns.json'
 
 export type CompType = 'teamfight' | 'pick' | 'split' | 'poke' | 'snowball' | 'scaling'
 export const COMP_LABEL: Record<CompType, string> = {
@@ -23,6 +24,21 @@ export interface CompProfile {
   dmgBalance: number           // 0 (one-dimensional) .. 1 (balanced)
 }
 
+/** Raw style scores of a comp (before normalisation). */
+export function compScores(traits: Traits): Record<CompType, number> {
+  return {
+    teamfight: traits.engage * 1.2 + traits.peel * 0.5 + traits.scaling * 0.3,
+    pick: traits.pick * 1.4 + traits.burst * 0.6,
+    split: traits.splitPush * 1.8 + traits.scaling * 0.3,
+    poke: traits.poke * 1.5 + traits.objective * 0.3,
+    snowball: traits.early * 1.5 + traits.burst * 0.4,
+    scaling: traits.scaling * 1.4 + traits.peel * 0.4,
+  }
+}
+/** Mean and spread of every style score over real LCK 2025-26 comps (scripts/data/draft-patterns.ts); a comp's type is the style it exceeds the real average in the most. */
+const NORM = ((patterns as unknown as { compNorm?: Record<CompType, { mean: number; sd: number }> }).compNorm) ??
+  ({ teamfight: { mean: 9, sd: 1 }, pick: { mean: 10.5, sd: 1 }, split: { mean: 9, sd: 1 }, poke: { mean: 10, sd: 1 }, snowball: { mean: 11, sd: 1 }, scaling: { mean: 12, sd: 1 } } as Record<CompType, { mean: number; sd: number }>)
+
 export function analyzeComp(champIds: string[]): CompProfile {
   const keys: (keyof Traits)[] = ['engage', 'peel', 'poke', 'pick', 'splitPush', 'scaling', 'early', 'burst', 'sustain', 'objective']
   const traits = Object.fromEntries(keys.map((k) => [k, 0])) as unknown as Traits
@@ -37,17 +53,8 @@ export function analyzeComp(champIds: string[]): CompProfile {
   const apShare = ap / n
   const dmgBalance = 1 - Math.abs(apShare - 0.4) / 0.6 // ideal ~40% AP
 
-  const scores: Record<CompType, number> = {
-    teamfight: traits.engage * 1.2 + traits.peel * 0.5 + traits.scaling * 0.3,
-    pick: traits.pick * 1.4 + traits.burst * 0.6,
-    split: traits.splitPush * 1.8 + traits.scaling * 0.3,
-    poke: traits.poke * 1.5 + traits.objective * 0.3,
-    snowball: traits.early * 1.5 + traits.burst * 0.4,
-    scaling: traits.scaling * 1.4 + traits.peel * 0.4,
-  }
-  // Normalise each style by its typical score so that no single style dominates by construction.
-  const NORM: Record<CompType, number> = { teamfight: 9, pick: 10.5, split: 9, poke: 10, snowball: 11, scaling: 12 }
-  const type = (Object.keys(scores) as CompType[]).sort((a, b) => scores[b] / NORM[b] - scores[a] / NORM[a])[0]
+  const scores = compScores(traits)
+  const type = (Object.keys(scores) as CompType[]).sort((x, y) => (scores[y] - NORM[y].mean) / NORM[y].sd - (scores[x] - NORM[x].mean) / NORM[x].sd)[0]
   const phase = {
     early: traits.early * 0.7 + traits.burst * 0.2 + traits.pick * 0.1,
     mid: traits.engage * 0.3 + traits.objective * 0.3 + traits.pick * 0.2 + traits.poke * 0.2,
