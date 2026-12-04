@@ -257,7 +257,7 @@ async function main() {
     banRole: { bySlot: norm(banRole), secondRotationEnemyOpen: r3(open.hit / open.n), secondRotationDenial: r3(open.denial / open.n), rateWhenOpen: { free: whenOpen.free.map((w) => r3(w.ban / Math.max(1, w.opp))), filled: whenOpen.filled.map((w) => r3(w.ban / Math.max(1, w.opp))) } },
     champEarly: Object.fromEntries(Object.entries(champEarly).filter(([, v]) => v.n >= 5).map(([k, v]) => [k, r3(v.early / v.n)])),
     compNorm, length,
-    fearlessByGame, sideSelection, slotChamp: { pick: slotChamp('pick'), ban: slotChamp('ban') }, r5, counterValue, duoPairs, answerSameRole: answerSame,
+    pickCount, fearlessByGame, sideSelection, slotChamp: { pick: slotChamp('pick'), ban: slotChamp('ban') }, r5, counterValue, duoPairs, answerSameRole: answerSame,
   }
   writeFileSync('src/data/draftPatterns.json', JSON.stringify(out))
 

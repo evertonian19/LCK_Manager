@@ -98,6 +98,8 @@ const PT = patternsJson as unknown as {
   typeShare: Record<string, number>; teamType: Record<string, Record<string, number>>
   banRole: { bySlot: number[][]; rateWhenOpen: { free: number[]; filled: number[] } }
   champEarly: Record<string, number>
+  slotChamp: { pick: { c: string; share: number }[][]; ban: { c: string; share: number }[][] }
+  duoPairs: { r1r2: { pair: string; share: number }[]; b2b3: { pair: string; share: number }[] }
 }
 const K_TYPE = 40, K_TEAM = 30 // shrinkage: this many drafts of prior before a comp type's / a team's own habits count fully
 
@@ -191,3 +193,26 @@ function draftPlanRaw(teamId: string, oppId: string, patchId: string, locked: st
   return types[0]
 }
 const hashStr = (s: string) => { let h = 2166136261; for (const ch of s) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return (h >>> 0) / 4294967296 }
+
+// ---- champion priors per slot and duo pairs (measured: the 14 most common champions of every pick/ban slot, pairs taken together at least 8 times) ----
+const slotMap = (rows: { c: string; share: number }[][]) => rows.map((r) => new Map(r.map((x) => [x.c, x.share])))
+const PICK_SLOT = slotMap(PT.slotChamp.pick), BAN_SLOT = slotMap(PT.slotChamp.ban)
+/** Share of real drafts in which this champion was the pick (0-9, B1 R1 R2 B2 B3 R3 R4 B4 B5 R5) / ban (0-9, B1 R1 B2 R2 B3 R3 R4 B4 R5 B5) of that slot; 0 outside the top 14. */
+export const pickSlotShare = (slot: number, champ: string) => PICK_SLOT[slot]?.get(champ) ?? 0
+export const banSlotShare = (slot: number, champ: string) => BAN_SLOT[slot]?.get(champ) ?? 0
+const DUO = new Map<string, number>()
+for (const x of [...PT.duoPairs.r1r2, ...PT.duoPairs.b2b3]) DUO.set(x.pair, (DUO.get(x.pair) ?? 0) + x.share)
+/** How often two champions are taken together by one team in the opening duo slots (share of drafts; 0 when they were seen fewer than 8 times). */
+export const duoShare = (a: string, b: string) => DUO.get([a, b].sort().join('+')) ?? 0
+
+/** Share of real drafts whose ban in this slot was one of the 14 most common champions of the slot, and those champions with their shares. */
+export function banSlotPrior(slot: number): { coverage: number; list: { c: string; share: number }[] } {
+  const list = PT.slotChamp.ban[slot] ?? []
+  return { coverage: list.reduce((a, x) => a + x.share, 0), list }
+}
+
+/** The 14 most common champions of a pick slot with their shares, and the share of all picks of that slot they cover. */
+export function pickSlotPrior(slot: number): { coverage: number; list: { c: string; share: number }[] } {
+  const list = PT.slotChamp.pick[slot] ?? []
+  return { coverage: list.reduce((a, x) => a + x.share, 0), list }
+}

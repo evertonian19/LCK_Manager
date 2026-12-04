@@ -1,7 +1,7 @@
 import { CHAMPIONS, CHAMP_BY_ID } from '../data'
 import { analyzeComp, typeMatchup } from '../engine/compAnalysis'
 import { currentStep, firstOf, slotPlayers, unavailable, type DraftState, type StepKind } from '../engine/draft'
-import { banRate, banRoleP, compNeeds, compZ, denyP, draftPlan, earlyShare, flex, lanePool, laneEdge, presence, roleProb, nextRoleProb, synergy, teamBan, teamFirst, teamLift, teamPick } from './draftBrain'
+import { banRate, banRoleP, banSlotPrior, duoShare, pickSlotPrior, pickSlotShare, compNeeds, compZ, denyP, draftPlan, earlyShare, flex, lanePool, laneEdge, presence, roleProb, nextRoleProb, synergy, teamBan, teamFirst, teamLift, teamPick } from './draftBrain'
 import { TIER_SCORE, metaFit, tierOf } from '../engine/meta'
 import type { Rng } from '../engine/rng'
 import type { Patch, Player, Pos, Side } from '../types'
@@ -9,6 +9,9 @@ import type { Patch, Player, Pos, Side } from '../types'
 type Roster = Player[]
 /** Weights of the measured patterns against the champion scores (calibrated so the AI's role-by-slot table matches the real one: scripts/draft-report.ts). */
 const ROLE_BONUS = 6, ARCH_K = 0.7, BAN_ROLE_K = 1.5
+const PICK_PRIOR = 0.8 // share of the measured slot coverage drawn directly for picks (the rest is the AI's own scoring)
+const PRIOR_SHARE = 1 // how much of the measured slot coverage is drawn directly (1 = all of it)
+const PICK_SLOT_K = 1.2, DUO_K = 230, OPEN_NOISE = 3 // priors per slot and duo pairs from real drafts; the opening pick is a wider draw (68 different B1 champions in real drafts)
 
 const fit = (champId: string, p: Player) => {
   const c = CHAMP_BY_ID[champId]
@@ -68,6 +71,13 @@ export function banChoice({ d, side, patch, rng, mine, theirs }: Omit<AiCtx, 'ki
   const slot = d.step < 12 ? d.step : d.step - 6 // ban slot: B1 R1 B2 R2 B3 R3 R4 B4 R5 B5
   const enemyRoles = slotPlayers(theirPicks, theirs).map((p) => p.role), myRoles = myWho.map((p) => p.role)
 
+  // measured: real teams fill a ban slot from a short list of champions (the top 14 cover a share of all bans of that slot): draw from it first when the AI's own plan is not what decides
+  const prior = banSlotPrior(slot)
+  if (prior.list.length && rng.chance(prior.coverage * PRIOR_SHARE)) {
+    const open = prior.list.filter((x) => pool.some((c) => c.id === x.c))
+    const tot = open.reduce((a, x) => a + x.share, 0)
+    if (tot > 0) { let r = rng.next() * tot; for (const x of open) { r -= x.share; if (r <= 0) return x.c } }
+  }
   const scored = pool.map((c) => {
     // how well the enemy's open players can use it (only roles it can actually be played in)
     const usable = theirOpen.filter((p) => canPlay(c.id, p))
@@ -132,6 +142,13 @@ export function pickWithRole({ d, side, patch, rng, mine, theirs }: Omit<AiCtx, 
   // the role this pick goes to is drawn from the measured distribution (a draft is not decided by the argmax: real teams open ADC 13% of the time too)
   const target = (() => { let r = rng.next(); for (const [role, pr] of Object.entries(roleP)) { r -= pr; if (r <= 0) return role } return open[0]?.role })()
   const zBase = myPicks.length ? compZ(myPicks)[plan] : 0
+  // measured: real teams open each slot from a short list of champions; draw from it (champions the target role can play, weighted by the roster player's fit)
+  const prior = pickSlotPrior(slot), tp = open.find((p) => p.role === target)
+  if (tp && prior.list.length && rng.chance(prior.coverage * PICK_PRIOR)) {
+    const cand = prior.list.filter((x) => !taken.has(x.c) && CHAMP_BY_ID[x.c]?.positions.includes(tp.role)).map((x) => ({ id: x.c, w: x.share * (0.25 + fit(x.c, tp)) }))
+    const tot = cand.reduce((a, x) => a + x.w, 0)
+    if (tot > 0) { let r = rng.next() * tot; for (const x of cand) { r -= x.w; if (r <= 0) return { id: x.id, role: tp.role } } }
+  }
 
   let best = '', bestRole: Pos = open[0]?.role ?? 'TOP', bestScore = -Infinity
   for (const c of pool) {
@@ -148,6 +165,7 @@ export function pickWithRole({ d, side, patch, rng, mine, theirs }: Omit<AiCtx, 
       // the comp type the team is building
       ARCH_K * (compZ([...myPicks, c.id])[plan] - zBase) +
       // the team's own habits and its plan for the game
+      PICK_SLOT_K * Math.min(1, pickSlotShare(slot, c.id) / 0.06) + DUO_K * myPicks.reduce((a, m) => a + duoShare(c.id, m), 0) + // the champions real teams take in this slot, and the duos they take together
       teamPick(myTeam, c.id) * 2 + teamLift(myTeam, c.id) * 14 + (idx === 0 ? teamFirst(myTeam, c.id) * 5 : 0) + 0
     let cBest = -Infinity, cRole: Pos = open[0]?.role ?? 'TOP'
     for (const p of open) {
@@ -164,7 +182,7 @@ export function pickWithRole({ d, side, patch, rng, mine, theirs }: Omit<AiCtx, 
       }
       if (s > cBest) { cBest = s; cRole = role }
     }
-    const total = cBest + rng.range(0, 0.9) // seeded noise so drafts vary
+    const total = cBest + rng.range(0, slot === 0 ? OPEN_NOISE : 1.4) // seeded noise so drafts vary
     if (total > bestScore) { bestScore = total; best = c.id; bestRole = cRole }
   }
   return { id: best || pool[0].id, role: bestRole }

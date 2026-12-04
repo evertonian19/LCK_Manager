@@ -7,7 +7,7 @@ import { typeMatchup } from '../src/engine/compAnalysis'
 import { Rng } from '../src/engine/rng'
 import type { Side } from '../src/types'
 import { roster } from './helpers'
-import { simulate } from '../scripts/draft-report'
+import { simulate, seriesStats } from '../scripts/draft-report'
 import patterns from '../src/data/draftPatterns.json'
 import teamDraft from '../src/data/teamDraft.json'
 
@@ -77,3 +77,31 @@ function draftOf(a: string, b: string, seed: number): DraftState {
   while (!isDone(d)) { const side: Side = DRAFT_ORDER[d.step].side; d = applyAction(d, aiChoose({ d, side, patch: PATCHES[0], rng, mine: roster(side === 'blue' ? a : b), theirs: roster(side === 'blue' ? b : a) })) }
   return d
 }
+
+describe('series drafts follow the measured tables', () => {
+  const r = seriesStats(60)
+  const real = patterns as unknown as { slotChamp: { ban: { c: string; share: number }[][] }; fearlessByGame: { top20Share: number }[] }
+  it('fearless drift: picks get less popular game by game, as in real series', () => {
+    expect(r.byGame[0].top20).toBeGreaterThan(r.byGame[1].top20)
+    expect(r.byGame[1].top20).toBeGreaterThan(r.byGame[2].top20)
+    expect(r.byGame[0].top20).toBeLessThan(real.fearlessByGame[0].top20Share + 0.15)
+    expect(r.byGame[0].rank).toBeLessThan(r.byGame[2].rank)
+  })
+  it('the first ban is spread like the real one (top ban near its real share, many different bans)', () => {
+    const tot = Object.values(r.ban0).reduce((a, b) => a + b, 0)
+    const [topC, topN] = Object.entries(r.ban0).sort((a, b) => b[1] - a[1])[0]
+    const realTop = real.slotChamp.ban[0].find((x) => x.c === topC)?.share ?? 0
+    expect(topN / tot).toBeLessThan(0.3)
+    expect(realTop).toBeGreaterThan(0.03) // the AI's favourite is also a real favourite
+    expect(Object.keys(r.ban0).length).toBeGreaterThan(8)
+  })
+  it('the opening pick is not one champion every time', () => {
+    const tot = Object.values(r.b1).reduce((a, b) => a + b, 0)
+    expect(Math.max(...Object.values(r.b1)) / tot).toBeLessThan(0.2)
+    expect(Object.keys(r.b1).length).toBeGreaterThan(12)
+  })
+  it('real duo pairs appear in AI drafts at a similar rate (within 6 points of the real 12.8%)', () => {
+    expect(Math.abs(r.duo - r.realDuo)).toBeLessThan(0.06)
+    expect(r.duo).toBeGreaterThan(0.06)
+  })
+}, 240000)
