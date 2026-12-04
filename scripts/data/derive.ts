@@ -44,6 +44,13 @@ const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n
 const baseName = (s: string) => s.replace(/\s*\(.*\)\s*$/, '').trim().toLowerCase()
 
 /** Share of pool values at or below v (mid-rank for ties), 0..1. */
+/** Deterministic pseudo-random offset in [-4, 4] from a string (FNV-1a), so unknown players differ but a rebuild gives the same file. */
+function unknownOffset(key: string): number {
+  let h = 2166136261
+  for (let i = 0; i < key.length; i++) { h ^= key.charCodeAt(i); h = Math.imul(h, 16777619) }
+  return (((h >>> 0) % 1000) / 999) * 8 - 4
+}
+
 export function percentile(v: number, pool: number[]): number {
   if (!pool.length) return 0.5
   let below = 0, equal = 0
@@ -273,7 +280,8 @@ export function build(raw: Raw): { players: Built[]; slots: Slot[]; notes: strin
     const hit = real.find((p) => p.id === s.id)
     if (hit) { out.push(hit); continue }
     const same = real.filter((p) => p.role === s.role)
-    const attrs = Object.fromEntries(ATTR_KEYS.map((k) => [k, median(same.map((p) => p.attrs[k])) - 5])) as Attrs
+    // unknown players are not identical: a deterministic per-team, per-attribute offset (+-4) around "role median minus 5"
+    const attrs = Object.fromEntries(ATTR_KEYS.map((k) => [k, Math.round(median(same.map((p) => p.attrs[k])) - 5 + unknownOffset(`${s.team}|${s.role}|${s.id}|${k}`))])) as Attrs
     const overall = Math.round(ATTR_KEYS.reduce((a, k) => a + OVR_W[s.role][k] * attrs[k], 0))
     const count: Record<string, number> = {}
     for (const p of same) for (const [c, e] of Object.entries(p.poolStats)) count[c] = (count[c] ?? 0) + e.games

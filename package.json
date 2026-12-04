@@ -27,6 +27,7 @@
     "calibrate-sim": "tsx scripts/calibrate-sim.ts",
     "calibrate-skill": "tsx scripts/calibrate-skill.ts",
     "audit-ratings": "tsx scripts/data/audit.ts",
+    "fetch-games": "tsx scripts/data/fetch-games.ts",
     "fetch-audio": "tsx scripts/fetch-audio.ts",
     "sync-builds": "tsx scripts/data/item-builds.ts"
   },
