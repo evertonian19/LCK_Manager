@@ -78,3 +78,13 @@ export function purchases(build: number[], avail: number): Purchase {
   }
   return { owned, partial, spent }
 }
+
+/**
+ * What a player buys with the 500 starting gold: a Doran's item (shield for tanks, ring for AP, blade otherwise), the jungle pet that fits the champion,
+ * World Atlas for supports, and a health potion. Always within 500 gold.
+ */
+export function starterFor(ch: Champion, role: Pos): number[] {
+  const tank = ch.tags[0] === 'Tank' || (ch.tags.includes('Tank') && ch.tags[0] !== 'Marksman'), ap = ch.dmg === 'AP'
+  const main = role === 'SUP' ? 3865 : role === 'JGL' ? (tank ? 1103 : ap ? 1102 : 1101) : tank ? 1054 : ap ? 1056 : 1055
+  return [main, 2003]
+}

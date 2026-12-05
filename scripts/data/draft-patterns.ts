@@ -161,6 +161,27 @@ async function main() {
     const bans1 = ROLES.map((r) => ds.filter((d) => { const b = d.teams[0].bans.find((x) => x.slot === 0); return b && mainRole(b.c) === r }).length / (ds.length || 1))
     return { game: n, n: ds.length, top20Share: r3(picks.filter((p) => top20.has(p.c)).length / (picks.length || 1)), meanRank: r3(mean(picks.map((p) => rankOf[p.c] ?? 80))), b1Role: b1.map(r3), firstBanRole: bans1.map(r3) }
   })
+  // how much a team repeats its own bans inside a series: share of a team's bans in game n (n >= 2) that it also banned in an earlier game of the same series,
+  // and the same for the whole ban list of the previous game (average overlap of the two lists)
+  const banRepeat = (() => {
+    const bySeries = new Map<string, typeof clean>()
+    for (const d of clean) { const a = bySeries.get(seriesOf(d.gid)) ?? []; a.push(d); bySeries.set(seriesOf(d.gid), a) }
+    let bans = 0, again = 0, lists = 0, overlap = 0, nGames = 0, ge3 = 0
+    for (const g of bySeries.values()) {
+      g.sort((x, y) => gameNo(x.gid) - gameNo(y.gid))
+      for (let i = 1; i < g.length; i++) for (const side of [0, 1] as const) {
+        const team = g[i].teams[side], earlier = new Set<string>(), prev = new Set<string>()
+        const same = g.slice(0, i).map((e) => e.teams.find((t) => t.id === team.id)).filter(Boolean) as Team[]
+        same.forEach((t) => t.bans.forEach((b) => earlier.add(b.c)))
+        ;(same[same.length - 1]?.bans ?? []).forEach((b) => prev.add(b.c))
+        if (!same.length || !team.bans.length) continue
+        nGames++
+        for (const b of team.bans) { bans++; if (earlier.has(b.c)) again++ }
+        const mine = new Set(team.bans.map((b) => b.c)); if ([...mine].filter((c) => prev.has(c)).length >= 3) ge3++; lists += 1; overlap += [...mine].filter((c) => prev.has(c)).length / Math.max(1, new Set([...mine, ...prev]).size)
+      }
+    }
+    return { n: nGames, share: r3(again / (bans || 1)), listOverlap: r3(overlap / (lists || 1)), ge3: r3(ge3 / (lists || 1)) }
+  })()
   // map side and pick order: team1 = first-pick team; sw = the first-pick team played RED. blue side wins = sg Winner 1
   const sideRows = clean.map((d) => ({ d, g: sg.get(d.gid) })).filter((x) => x.g)
   const blueWon = (x: { d: (typeof clean)[number]; g?: Record<string, string> }) => x.g!.win === '1'
@@ -257,7 +278,7 @@ async function main() {
     banRole: { bySlot: norm(banRole), secondRotationEnemyOpen: r3(open.hit / open.n), secondRotationDenial: r3(open.denial / open.n), rateWhenOpen: { free: whenOpen.free.map((w) => r3(w.ban / Math.max(1, w.opp))), filled: whenOpen.filled.map((w) => r3(w.ban / Math.max(1, w.opp))) } },
     champEarly: Object.fromEntries(Object.entries(champEarly).filter(([, v]) => v.n >= 5).map(([k, v]) => [k, r3(v.early / v.n)])),
     compNorm, length,
-    pickCount, fearlessByGame, sideSelection, slotChamp: { pick: slotChamp('pick'), ban: slotChamp('ban') }, r5, counterValue, duoPairs, answerSameRole: answerSame,
+    pickCount, fearlessByGame, banRepeat, sideSelection, slotChamp: { pick: slotChamp('pick'), ban: slotChamp('ban') }, r5, counterValue, duoPairs, answerSameRole: answerSame,
   }
   writeFileSync('src/data/draftPatterns.json', JSON.stringify(out))
 
@@ -268,6 +289,7 @@ async function main() {
   console.log('second rotation bans on enemy-open roles', out.banRole.secondRotationEnemyOpen, 'denial', out.banRole.secondRotationDenial, 'rate when open', JSON.stringify(out.banRole.rateWhenOpen))
   console.log('length', JSON.stringify({ ...length, byLead: undefined, byLength: undefined }))
   console.log('by lead', JSON.stringify(length.byLead))
+  console.log('ban repeat within a series', JSON.stringify(banRepeat))
   console.log('fearless by game', JSON.stringify(fearlessByGame))
   console.log('side selection', JSON.stringify(sideSelection))
   console.log('r5', JSON.stringify(r5), 'counter', JSON.stringify(counterValue), 'answer same role as B1', answerSame)

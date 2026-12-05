@@ -47,5 +47,7 @@ export function classOf(ch: Champion, role: Pos): { main: number[][]; key: strin
 }
 
 
-export const TEMPLATE_IDS = [...new Set([MARKSMAN, MAGE, AP_ASSASSIN, AD_ASSASSIN, BRUISER, AP_FIGHTER, TANK, ENCHANTER, ENGAGE_SUP, ...Object.values(ALT)].flat(2))]
+/** Starting items (Doran's, jungle pets, World Atlas), a potion and the trinket: bought with the 500 starting gold. */
+export const STARTER_IDS = [1054, 1055, 1056, 1101, 1102, 1103, 3865, 2003, 3340]
+export const TEMPLATE_IDS = [...new Set([MARKSMAN, MAGE, AP_ASSASSIN, AD_ASSASSIN, BRUISER, AP_FIGHTER, TANK, ENCHANTER, ENGAGE_SUP, ...Object.values(ALT), STARTER_IDS].flat(2))]
 export { MARKSMAN, MAGE, AP_ASSASSIN, AD_ASSASSIN, BRUISER, AP_FIGHTER, TANK, ENCHANTER, ENGAGE_SUP }

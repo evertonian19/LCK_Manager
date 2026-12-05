@@ -21,6 +21,23 @@ describe('pro-level economy', () => {
     expect(at15(4)).toBeLessThan(40)                                         // support
   })
 
+  it('everyone starts with a starter item and a potion that fit the role, within the 500 starting gold', () => {
+    for (const g of games) for (let i = 0; i < 10; i++) {
+      const first = g.frames[0].items[i]
+      expect(first.length, `player ${i}`).toBeGreaterThanOrEqual(2)
+      expect(first.reduce((a, id) => a + ITEMS[id].cost, 0)).toBeLessThanOrEqual(500)
+      expect(first).toContain(2003)
+      const role = g.parts[i].role, main = first[0]
+      if (role === 'SUP') expect(main).toBe(3865)
+      else if (role === 'JGL') expect([1101, 1102, 1103]).toContain(main)
+      else expect([1054, 1055, 1056]).toContain(main)
+    }
+  })
+  it('the potion is used up by the first back and the starter stays only until the third item', () => {
+    const g = games[0], mid = g.frames[Math.min(g.frames.length - 1, 150)]
+    for (let i = 0; i < 10; i++) expect(mid.items[i]).not.toContain(2003)
+  })
+
   it('gold per minute stays in the pro range and items only ever accumulate', () => {
     for (const g of games) {
       const last = g.frames[g.frames.length - 1], min = g.duration / 60

@@ -5,7 +5,7 @@ import { laneEdge, synergy } from '../ai/draftBrain'
 import { analyzeComp, typeMatchup, type CompProfile } from './compAnalysis'
 import { BASE, CAMPS, CAMP_FIRST, CAMP_RESPAWN, LANES, OBJ_POS, lanePos, towerPos, type Lane, type XY } from './mapGeo'
 import { createMovement } from './movement'
-import { altBuildFor, buildFor, isCore, itemName, purchases } from './items'
+import { altBuildFor, buildFor, isCore, itemName, purchases, starterFor } from './items'
 import { eccentricityOf } from './rookies'
 import { DEFAULT_SPELLS, pickAltSpells, spellText, type SpellPair } from './spells'
 import { metaFit, tierPower } from './meta'
@@ -95,7 +95,7 @@ interface P {
   /** In-game confidence (-1.5..1.5): starts from mental/series momentum, rises with kills and objectives, falls with deaths; +-2% strength. */
   conf: number; confBase: number
   csm: number                  // this player's creep score per minute over a whole game (role norm blended with his real record)
-  build: number[]; items: number[]; bought: number; core: number; nextBack: number
+  build: number[]; items: number[]; starter: number[]; bought: number; core: number; nextBack: number
   spells: SpellPair; quirk: string | null
   /** Rare-situation inputs: mechanics, personality (0-100), eccentricity, real-stat propensities, spell flags, tilt state. */
   mech: number; temper: number; resilience: number; ambition: number; ecc: number; prop: { solo: number; fb: number; fbVictim: number }
@@ -214,7 +214,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
         laneSkill: sk(a.laning * 0.5 + a.mechanics * 0.3 + a.mental * 0.2) * fx.lane,
         macroSkill: sk(a.macro * 0.7 + a.mental * 0.3) * fx.macro * (1 + (setup.coachEdge?.[side] ?? 0)),
         champFit, form: form * dayMul, consistency: a.consistency, aggression: clamp(a.aggression + fx.aggr, 1, 99), mental: a.mental, macro: a.macro,
-        csm, build, items: [], bought: 0, core: 0, nextBack: 270 + rng.range(0, 60), spells, quirk,
+        csm, build, items: starterFor(ch, ROLES[i]), starter: starterFor(ch, ROLES[i]), bought: 0, core: 0, nextBack: 270 + rng.range(0, 60), spells, quirk,
         laneEdge: laneEdge(ch.id, setup[side === 'blue' ? 'red' : 'blue'].slots[i].champId, ROLES[i]),
         early: phase('early'), mid: phase('mid'), late: phase('late'),
         dmgW: ROLE_DMG[ROLES[i]] * (0.85 + ch.traits.burst * 0.03 + ch.traits.scaling * 0.01), splitPush: clamp(ch.traits.splitPush + fx.split, 0, 10),
@@ -722,7 +722,8 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
     // gold is net worth and can dip (lane drift), but an item that was bought is never lost
     p.bought = Math.max(p.bought, owned.length)
     const have = p.build.slice(0, p.bought)
-    p.items = partial && p.bought === owned.length ? [...have, partial] : have
+    // the Doran's / pet / Atlas stays in the bag until the third item is done (pros sell it late); the potion is used up by the first back
+    p.items = [...(p.bought <= 3 ? [p.starter[0]] : []), ...(partial && p.bought === owned.length ? [...have, partial] : have)].slice(0, 6)
     const core = have.filter(isCore)
     if (core.length > p.core) {
       for (const id of core.slice(p.core, 3)) {
