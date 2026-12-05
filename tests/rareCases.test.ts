@@ -15,7 +15,7 @@ describe('rare situations', () => {
     expect(rate('multikill')).toBeGreaterThan(0.05); expect(rate('multikill')).toBeLessThan(1)
     expect(rate('shutdown')).toBeLessThan(2.5)
     expect(rate('smite')).toBeLessThan(0.4)
-    for (const k of ['clutch', 'choke', 'vision', 'scuttle'] as RareKind[]) { expect(rate(k), k).toBeGreaterThan(0.02); expect(rate(k), k).toBeLessThan(0.8) }
+    for (const k of ['clutch', 'choke', 'vision', 'scuttle', 'flash', 'ward', 'overextend'] as RareKind[]) { expect(rate(k), k).toBeGreaterThan(0.02); expect(rate(k), k).toBeLessThan(0.8) }
     // at least most of the situations show up in a few hundred games
     const seen = (Object.keys(RARE_LABEL) as RareKind[]).filter((k) => (per[k] ?? 0) > 0)
     expect(seen.length).toBeGreaterThanOrEqual(15)

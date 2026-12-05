@@ -1,4 +1,4 @@
-import { CHAMP_BY_ID, PLAYER_BY_ID, TEAM_BY_ID } from '../data'
+import { CHAMP_BY_ID, PLAYERS, PLAYER_BY_ID, TEAM_BY_ID } from '../data'
 import type { Patch, PlayerAttrs, Pos, Side } from '../types'
 import { ROLES } from '../types'
 import { laneEdge, synergy } from '../ai/draftBrain'
@@ -101,6 +101,7 @@ interface P {
   spells: SpellPair; quirk: string | null
   /** Rare-situation inputs: mechanics, personality (0-100), eccentricity, real-stat propensities, spell flags, tilt state. */
   mech: number; temper: number; resilience: number; ambition: number; ecc: number; prop: { solo: number; fb: number; fbVictim: number }
+  visionF: number
   tp: boolean; tpReadyAt: number; ignite: boolean; exhaust: boolean; ghost: boolean; cleanse: boolean
   tiltUntil: number; deathTimes: number[]; cvMul: number
 }
@@ -123,6 +124,18 @@ const ROLE_DMG: Record<Pos, number> = { TOP: 0.85, JGL: 0.7, MID: 1.1, ADC: 1.3,
 // LCK-level creep score per minute by role (jungle CS includes camps) and the extra gold that is not minions/kills (plates, camps, support item)
 const ROLE_CSM: Record<Pos, number> = { TOP: 8.3, JGL: 5.9, MID: 8.8, ADC: 9.5, SUP: 1.2 }
 const ROLE_AMBIENT: Record<Pos, number> = { TOP: 0, JGL: 4, MID: 6.5, ADC: 8.5, SUP: 1.5 } // gold per 10 s tick
+/** Which attributes decide a fight for each role: a support's fights are calls and positioning, a jungler's are timing and macro, carries live on mechanics. Averages out to the old shared mix. */
+const FIGHT_MIX: Record<Pos, { teamfight: number; mechanics: number; mental: number; macro: number }> = {
+  TOP: { teamfight: 0.4, mechanics: 0.3, mental: 0.25, macro: 0.05 }, JGL: { teamfight: 0.4, mechanics: 0.2, mental: 0.15, macro: 0.25 }, MID: { teamfight: 0.4, mechanics: 0.35, mental: 0.25, macro: 0 },
+  ADC: { teamfight: 0.4, mechanics: 0.35, mental: 0.25, macro: 0 }, SUP: { teamfight: 0.5, mechanics: 0.15, mental: 0.2, macro: 0.15 },
+}
+/** League average of a real stat by role (players with at least 20 games): a player's own value against it scales his vision score and damage share. */
+const roleMean = (k: 'vspm' | 'dmgPct') => {
+  const out = {} as Record<Pos, number>
+  for (const r of ROLES) { const v = PLAYERS.filter((p) => p.role === r && !p.placeholder && p.stats && p.stats.games >= 20 && p.stats[k] > 0).map((p) => p.stats![k]); out[r] = v.reduce((a, b) => a + b, 0) / Math.max(1, v.length) || 1 }
+  return out
+}
+const VSPM_MEAN = roleMean('vspm'), DMGPCT_MEAN = roleMean('dmgPct')
 const ROLE_VISION: Record<Pos, number> = { TOP: 0.18, JGL: 0.38, MID: 0.2, ADC: 0.15, SUP: 0.62 }
 // cumulative xp to reach level 2..18
 const LEVEL_XP = [280, 660, 1140, 1720, 2400, 3180, 4060, 5040, 6120, 7300, 8580, 9960, 11440, 13020, 14700, 16480, 18360]
@@ -190,7 +203,9 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       // real record on this champion: a proven pick gets up to +-4% (full weight from 10 games)
       const ps = pl.poolStats?.[slot.champId]
       const record = ps && ps.games >= 3 ? ((ps.wins / ps.games - 0.5) * 0.08 + clamp((ps.kda - 3) * 0.004, -0.015, 0.02)) * Math.min(1, ps.games / 10) : 0
-      let champFit = (0.84 + 0.16 * (mastery / 100)) * posFit * tierPower(patch, ch.id) * (1 + metaFit(patch, ch) * 0.05) * (1 + record)
+      // a signature pick (mastery 85+, 20+ real games on it) plays a little above its mastery number
+      const signature = ps && ps.games >= 20 && mastery >= 85 ? 0.015 : 0
+      let champFit = (1 + signature) * (0.84 + 0.16 * (mastery / 100)) * posFit * tierPower(patch, ch.id) * (1 + metaFit(patch, ch) * 0.05) * (1 + record)
       const sk = (v: number) => Math.exp((v - 78) / 150)
       // condition (0-100, 60 neutral): tired / low-morale players are weaker and less consistent
       const cond = setup.condition?.[pl.id] ?? 60
@@ -225,14 +240,15 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       const confBase0 = clamp((a.mental - 70) / 80 + (setup.confidence?.[pl.id] ?? 0) * 0.8, -1, 1)
       parts.push({
         idx, side, role: ROLES[i], playerId: pl.id, ign: pl.ign, champId: ch.id, champName: ch.name,
-        fightSkill: sk(a.teamfight * 0.45 + a.mechanics * 0.3 + a.mental * 0.25) * fx.fight,
+        fightSkill: sk(a.teamfight * FIGHT_MIX[ROLES[i]].teamfight + a.mechanics * FIGHT_MIX[ROLES[i]].mechanics + a.mental * FIGHT_MIX[ROLES[i]].mental + a.macro * FIGHT_MIX[ROLES[i]].macro) * fx.fight,
         laneSkill: sk(a.laning * 0.5 + a.mechanics * 0.3 + a.mental * 0.2) * fx.lane,
         macroSkill: sk(a.macro * 0.7 + a.mental * 0.3) * fx.macro * (1 + (setup.coachEdge?.[side] ?? 0)),
         champFit, form: form * dayMul, consistency: a.consistency, aggression: clamp(a.aggression + fx.aggr, 1, 99), mental: a.mental, macro: a.macro,
         csm, build, items: starterFor(ch, ROLES[i]), starter: starterFor(ch, ROLES[i]), bought: 0, core: 0, nextBack: 270 + rng.range(0, 60), spells, quirk,
         laneEdge: laneEdge(ch.id, setup[side === 'blue' ? 'red' : 'blue'].slots[i].champId, ROLES[i]),
         early: phase('early'), mid: phase('mid'), late: phase('late'),
-        dmgW: ROLE_DMG[ROLES[i]] * (0.85 + ch.traits.burst * 0.03 + ch.traits.scaling * 0.01), splitPush: clamp(ch.traits.splitPush + fx.split, 0, 10),
+        dmgW: ROLE_DMG[ROLES[i]] * (0.85 + ch.traits.burst * 0.03 + ch.traits.scaling * 0.01) * (st && st.games >= 10 && st.dmgPct > 0 ? clamp(1 + (st.dmgPct / DMGPCT_MEAN[ROLES[i]] - 1) * 0.6 * Math.min(1, st.games / 30), 0.8, 1.25) : 1),
+        visionF: st && st.games >= 10 && st.vspm > 0 ? clamp(1 + (st.vspm / VSPM_MEAN[ROLES[i]] - 1) * 0.8 * Math.min(1, st.games / 30), 0.7, 1.4) : 1, splitPush: clamp(ch.traits.splitPush + fx.split, 0, 10),
         gold: 500, xp: 0, kills: 0, deaths: 0, assists: 0, cs: 0, dmgDealt: 0, dmgTaken: 0, vision: 0,
         respawnAt: 0, streak: 0, pos: [...BASE[side]] as XY, home: HOME[ROLES[i]],
         conf: confBase0, confBase: confBase0,
@@ -266,7 +282,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
   const dayForm: Record<Side, number> = { blue: Math.exp(dayRng.gauss() * TEMPO.dayK), red: Math.exp(dayRng.gauss() * TEMPO.dayK) }
 
   // --- state of the rare situations ---
-  let invadeChecked = false, invadeDone = false, scuttleChecked = false
+  let invadeChecked = false, invadeDone = false, scuttleChecked = false, minuteMark = 0, wardDone = false, overDone = false
   const revenge: { at: number; a: P; b: P; lane: Lane }[] = []
   const freezes: ({ start: number; said: boolean } | null)[] = [0, 1, 2].map(() => (rare.chance(RARE.freeze) ? { start: 240 + rare.next() * 480, said: false } : null))
 
@@ -411,6 +427,14 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
         const u = rare.next()
         if (u < pc) { addMod(p, 1 + RARE.clutchFx); push({ t: now, type: 'fight', side: p.side, x: site[0], y: site[1], rare: 'clutch', killer: p.idx, text: `🧊 ${nm(p)}, 결정적인 순간에 침착하다` }) }
         else if (u < pc + pk) { addMod(p, 1 - RARE.clutchFx); push({ t: now, type: 'fight', side: p.side, x: site[0], y: site[1], rare: 'choke', killer: p.idx, text: `😰 ${nm(p)}, 큰 교전에서 긴장한다` }) }
+      }
+    }
+    // rare: a Flash burned in the wrong direction costs the player strength in this fight (low mental more often)
+    for (const p of [...bluePs, ...redPs]) {
+      if (kind !== 'skirmish' && kind !== 'teamfight' && kind !== 'gank' && kind !== 'objective') continue
+      if (rare.chance(RARE.flashWaste * clamp(1 + (60 - p.mental) / 50, 0.5, 2.2))) {
+        addMod(p, 0.9)
+        push({ t: now, type: 'fight', side: p.side, x: site[0], y: site[1], rare: 'flash', killer: p.idx, text: `💨 ${nm(p)}, 플래시를 엉뚱한 곳에 쓴다` })
       }
     }
     const eng = (s: Side, o: Side) => {
@@ -830,7 +854,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       p.cs += csGain
       p.gold += (m >= 1.83 ? 20.4 : 0) + csGain * 21 + (p.role === 'SUP' && m >= 3 ? 8 : 0) + ROLE_AMBIENT[p.role]
       if (m >= 1.4) p.xp += 96 * (p.role === 'SUP' ? 0.82 : p.role === 'JGL' ? 0.95 : 1)
-      p.vision += ROLE_VISION[p.role] * (0.85 + 0.15 * p.macroSkill) * (m > 5 ? 1.15 : 0.8)
+      p.vision += ROLE_VISION[p.role] * (0.85 + 0.15 * p.macroSkill) * (m > 5 ? 1.15 : 0.8) * p.visionF
       if (now >= p.nextBack) {
         shop(p, now); mover.recall(p.idx, now); p.nextBack = now + rng.range(150, 270)
         // a top or mid laner with a ready Teleport lands back on the wave instead of walking from the fountain
@@ -841,6 +865,40 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       }
     }
     clearCamps(now)
+    if (Math.floor(now / 60) > minuteMark) {
+      minuteMark = Math.floor(now / 60)
+      // rare: a support caught alone while placing vision in the river (more often when the enemy jungle has the vision lead is not modelled: a plain per-game rate, scaled by the support's vision habit)
+      if (!wardDone && m >= 6 && m < 24 && rare.chance(RARE.wardCaught / 18)) {
+        const sd: Side = rare.chance(0.5) ? 'blue' : 'red', sup = alive(sd, now).find((p) => p.role === 'SUP')
+        const foes = alive(other(sd), now), jg = foes.find((p) => p.role === 'JGL'), mid = foes.find((p) => p.role === 'MID' || p.role === 'ADC')
+        if (sup && jg && mid && rare.chance(clamp(1 - (sup.macro - 50) / 120, 0.5, 1.4))) {
+          wardDone = true
+          const spot = lanePos(rare.chance(0.5) ? 'TOP' : 'BOT', 0.5), att = [jg, mid]
+          const ready = mover.lastT + Math.max(...att.map((p) => mover.eta(p.idx, spot)))
+          if (ready <= now + 20) {
+            const when = Math.max(now, ready - 2)
+            const f = resolveFight(other(sd) === 'blue' ? att : [sup], other(sd) === 'blue' ? [sup] : att, 'gank', jitter(spot, 0.01), when)
+            if (f && f.winner !== sd) push({ t: when + 3, type: 'fight', side: other(sd), x: spot[0], y: spot[1], rare: 'ward', killer: sup.idx, text: `🪤 ${nm(sup)}, 와드를 박으러 갔다가 ${nm(jg)}에게 잘린다` })
+          }
+        }
+      }
+      // rare: an aggressive laner shoves the wave past the river and the jungler and mid arrive
+      if (!overDone && m >= 6 && m < 21 && rare.chance(RARE.overextend / 15)) {
+        const sd: Side = rare.chance(0.5) ? 'blue' : 'red', l: Lane = rare.chance(0.5) ? 'TOP' : 'BOT', pushed = sd === 'blue' ? lanePush[laneIdx(l)] : -lanePush[laneIdx(l)]
+        const laner = alive(sd, now).find((p) => p.role === (l === 'TOP' ? 'TOP' : 'ADC')), foes = alive(other(sd), now)
+        const jg = foes.find((p) => p.role === 'JGL'), second = foes.find((p) => p.role === (l === 'TOP' ? 'MID' : 'SUP'))
+        if (laner && jg && second && pushed > 0.25 && rare.chance(clamp(0.4 + (laner.aggression - 60) / 80, 0.15, 0.9))) {
+          overDone = true
+          const spot = lanePos(l, clamp(0.5 + 0.22 * lanePush[laneIdx(l)], 0.1, 0.9)), att = [jg, second]
+          const ready = mover.lastT + Math.max(...att.map((p) => mover.eta(p.idx, spot)))
+          if (ready <= now + 25) {
+            const when = Math.max(now, ready - 2)
+            const f = resolveFight(other(sd) === 'blue' ? att : [laner], other(sd) === 'blue' ? [laner] : att, 'gank', jitter(spot, 0.01), when, l)
+            if (f && f.winner !== sd) push({ t: when + 3, type: 'fight', side: other(sd), x: spot[0], y: spot[1], rare: 'overextend', killer: laner.idx, text: `🏃 ${nm(laner)}, 라인을 너무 밀다가 ${nm(jg)}에게 잘린다` })
+          }
+        }
+      }
+    }
     if (!scuttleChecked && now >= 215) {
       scuttleChecked = true
       // rare: both junglers go for the first scuttle crab (the mids sometimes help) and it turns into a fight at the river

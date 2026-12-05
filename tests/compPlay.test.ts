@@ -56,3 +56,12 @@ describe('objectives follow the current season', () => {
     }
   })
 })
+
+describe('individual play', () => {
+  it('mistake events happen to someone on the field and stay a minority of games', () => {
+    for (const k of ['flash', 'ward', 'overextend'] as const) {
+      const n = games.filter((g) => g.events.some((e) => e.rare === k)).length
+      expect(n / games.length, k).toBeLessThan(0.4)
+    }
+  })
+})

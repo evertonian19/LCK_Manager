@@ -20,6 +20,9 @@ export const RARE = {
   catchP: 0.8, // a split pusher is caught on the side lane
   counterJg: 0.35, // counter-jungle while the enemy jungler is dead or far away
   invade: 0.02, // level-1 invade
+  flashWaste: 0.0022, // per player and fight: a Flash burned in the wrong direction (more with low mental)
+  wardCaught: 0.45, // per game: a support caught alone placing vision
+  overextend: 1.1, // per game: a laner shoved too far and caught by the jungler
   scuttle: 0.14, // both junglers contest the first scuttle crab (before the aggression scale)
   outplay: 0.08, // a player of the losing side outplays the fight (mechanics >= 85)
   lastStand: 0.3, // defenders turn a failed nexus attempt into a counter-push
@@ -29,11 +32,11 @@ export const RARE = {
 
 export type RareKind =
   | 'awake' | 'slump' | 'tilt' | 'clutch' | 'choke' | 'smite' | 'throw' | 'dive' | 'vision' | 'catch' | 'counterjg' | 'invade' | 'outplay' | 'laststand' | 'revenge' | 'freeze' | 'tp'
-  | 'firstblood' | 'multikill' | 'shutdown' | 'roam' | 'scuttle'
+  | 'firstblood' | 'multikill' | 'shutdown' | 'roam' | 'scuttle' | 'flash' | 'ward' | 'overextend'
 export const RARE_LABEL: Record<RareKind, { icon: string; name: string }> = {
   awake: { icon: '🔥', name: '시그니처 각성' }, slump: { icon: '🥶', name: '컨디션 난조' }, tilt: { icon: '💢', name: '멘탈 흔들림' }, clutch: { icon: '🧊', name: '클러치' },
   choke: { icon: '😰', name: '긴장' }, smite: { icon: '🎯', name: '강타 싸움' }, throw: { icon: '🐍', name: '바론 스로우' }, dive: { icon: '🔄', name: '다이브 역관광' },
-  vision: { icon: '👁', name: '시야 픽' }, catch: { icon: '🪤', name: '사이드 잘림' }, counterjg: { icon: '🦊', name: '카정' }, scuttle: { icon: '🦀', name: '스커틀 싸움' }, invade: { icon: '⚔️', name: '레벨1 인베이드' },
+  vision: { icon: '👁', name: '시야 픽' }, catch: { icon: '🪤', name: '사이드 잘림' }, counterjg: { icon: '🦊', name: '카정' }, scuttle: { icon: '🦀', name: '스커틀 싸움' }, flash: { icon: '💨', name: '플래시 실수' }, ward: { icon: '🪤', name: '와드 설치 중 잘림' }, overextend: { icon: '🏃', name: '라인 오버 푸시' }, invade: { icon: '⚔️', name: '레벨1 인베이드' },
   outplay: { icon: '✨', name: '슈퍼플레이' }, laststand: { icon: '🛡', name: '넥서스 앞 역전' }, revenge: { icon: '😤', name: '복수전' }, freeze: { icon: '🧊', name: '웨이브 관리' },
   tp: { icon: '🌀', name: '텔레포트 합류' }, firstblood: { icon: '🩸', name: '퍼스트 블러드' }, multikill: { icon: '💥', name: '멀티킬' }, shutdown: { icon: '💰', name: '셧다운' }, roam: { icon: '🏃', name: '미드 로밍' },
 }

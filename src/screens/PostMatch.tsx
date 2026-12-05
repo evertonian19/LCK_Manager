@@ -29,11 +29,12 @@ export function PostMatch() {
   const mySide = userTeam === r.blueTeamId ? 'blue' : userTeam === r.redTeamId ? 'red' : null
   const after = applyGame(condition, r.parts, r.winner, r.duration / 60)
   // highlights: first blood, triple kills or better, the first three shutdowns and every rare scene, in time order
-  let shutdowns = 0, teleports = 0
+  let shutdowns = 0, teleports = 0, flashes = 0
   const moments = r.events.filter((e) => {
     if (!e.rare) return false
     if (e.rare === 'shutdown') return ++shutdowns <= 3
     if (e.rare === 'tp') return ++teleports <= 2
+    if (e.rare === 'flash') return ++flashes <= 2
     return true
   }).sort((a, b) => a.t - b.t)
   const tagsOf = (idx: number) => r.events.filter((e) => e.rare && e.rare !== 'firstblood' && e.rare !== 'shutdown' && e.killer === idx).map((e) => RARE_LABEL[e.rare!])
