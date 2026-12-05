@@ -30,7 +30,7 @@ describe('pro-like game pacing', () => {
   it('objectives and structures come at pro tempo', () => {
     expect(s.firstDragon).toBeGreaterThan(6); expect(s.firstDragon).toBeLessThan(8.5)
     expect(s.firstTower).toBeGreaterThan(11); expect(s.firstTower).toBeLessThan(15.5)
-    expect(s.firstBaron).toBeGreaterThan(23); expect(s.firstBaron).toBeLessThan(27.5)
+    expect(s.firstBaron).toBeGreaterThan(21); expect(s.firstBaron).toBeLessThan(27.5) // baron spawns at 20:00 since V26.01 (it was 25:00 in 2025), so the first one falls around 22-25 min
     expect(s.dragons).toBeGreaterThan(bench.lck.dragons - 0.8); expect(s.dragons).toBeLessThan(bench.lck.dragons + 0.8)
     expect(s.barons).toBeGreaterThan(0.9); expect(s.barons).toBeLessThan(bench.lck.barons + 0.7)
     expect(s.inhibitors).toBeGreaterThan(0.9); expect(s.inhibitors).toBeLessThan(2.1)

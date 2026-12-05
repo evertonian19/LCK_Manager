@@ -106,6 +106,19 @@ interface P {
 }
 
 const DRAGON_TYPES = ['화염', '대지', '바다', '바람', '마법공학', '화학공학']
+/** Objective timings of the current season (LoL wiki, V26.01): grubs 8:00-14:45, herald 15:00-19:45, baron 20:00 and every 6:00 after a kill. Atakhan no longer exists. */
+/** Share of the old baron attempt chance kept now that baron spawns at 20:00 and respawns after 6:00 (real: about 1.2 barons a game, first one around 24 min). */
+const BARON_GATE = 0.5
+const OBJ_TIME = { grubs: 480, grubsEnd: 885, herald: 900, baron: 1200, baronRespawn: 360 }
+/**
+ * Elemental drake buffs as team strength: per stack and as the soul (the third drake's element, claimed with four drakes). Sizes follow the wiki effects:
+ * infernal damage, mountain resistances, hextech haste, chemtech tenacity / healing (soul: damage and reduction below half health, so it counts when behind),
+ * ocean sustain (soul: regeneration, so it counts in long games), cloud speed.
+ */
+const DRAGON_FX: Record<string, { stack: number; soul: number }> = {
+  '화염': { stack: 0.016, soul: 0.035 }, '대지': { stack: 0.013, soul: 0.03 }, '바다': { stack: 0.008, soul: 0.028 },
+  '바람': { stack: 0.008, soul: 0.022 }, '마법공학': { stack: 0.014, soul: 0.03 }, '화학공학': { stack: 0.009, soul: 0.03 },
+}
 const ROLE_DMG: Record<Pos, number> = { TOP: 0.85, JGL: 0.7, MID: 1.1, ADC: 1.3, SUP: 0.3 }
 // LCK-level creep score per minute by role (jungle CS includes camps) and the extra gold that is not minions/kills (plates, camps, support item)
 const ROLE_CSM: Record<Pos, number> = { TOP: 8.3, JGL: 5.9, MID: 8.8, ADC: 9.5, SUP: 1.2 }
@@ -267,9 +280,11 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
     grubs: { blue: 0, red: 0 }, heralds: { blue: 0, red: 0 }, plates: { blue: 0, red: 0 },
   }
   const platesLeft: Record<Side, number[]> = { blue: LANES.map(() => PLATE.each), red: LANES.map(() => PLATE.each) }
-  const dragonKinds = [...DRAGON_TYPES].sort(() => rng.next() - 0.5)
+  const three = [...DRAGON_TYPES].sort(() => rng.next() - 0.5).slice(0, 3) // only three element types spawn in a game: two random drakes, then the rift's element for every drake after
+  const dragonKinds = [three[0], three[1], three[2], three[2], three[2], three[2], three[2], three[2]]
+  const dragonBy: Record<Side, string[]> = { blue: [], red: [] }
   const dragonLog: string[] = []
-  let nextDragon = 300, grubsLeft = 3, heraldTaken = false, nextBaron = 1380, soulSide: Side | null = null
+  let nextDragon = 300, grubsLeft = 3, heraldTaken = false, nextBaron = OBJ_TIME.baron, soulSide: Side | null = null
   let elderAt = Infinity, elderBuff: { side: Side; until: number } | null = null
   let baronBuff: { side: Side; until: number } | null = null
   const events: GameEvent[] = []
@@ -296,7 +311,9 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
 
   // team-wide buff multiplier (dragons, soul, baron, elder)
   const buff = (s: Side, now: number) => {
-    let m = 1 + (s === 'blue' ? TEMPO.blueSide : 0) + 0.012 * cnt.dragons[s] + (soulSide === s ? 0.03 : 0)
+    const min = now / 60, soulType = dragonKinds[2]
+    let m = 1 + (s === 'blue' ? TEMPO.blueSide : 0) + dragonBy[s].reduce((a, t) => a + (DRAGON_FX[t]?.stack ?? 0.012), 0)
+    if (soulSide === s) m += DRAGON_FX[soulType].soul * (soulType === '화학공학' ? (goldLead(s) < 0 ? 1.5 : 0.6) : soulType === '바다' ? 0.7 + clamp((min - 20) / 30, 0, 0.6) : 1)
     if (baronBuff?.side === s && now < baronBuff.until) m += 0.05
     if (elderBuff?.side === s && now < elderBuff.until) m += 0.09
     return m
@@ -413,6 +430,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
     const solo = bluePs.length === 1 && redPs.length === 1
     let lossCount = solo ? 1 : clamp(Math.round(L.length * (0.2 + 0.5 * margin * TEMPO.ls) * TEMPO.lk + rng.gauss() * 0.5), 1, L.length)
     if (kind === 'gank') lossCount = Math.min(lossCount, 2)
+    if (!solo && elderBuff?.side === w && now < elderBuff.until) lossCount = Math.min(L.length, lossCount + 1) // Elder's execute (below 20% health) finishes one more
     let winLoss = solo ? 0 : clamp(Math.round(W.length * Math.max(0, 0.36 - 0.5 * margin * TEMPO.ls) + rng.gauss() * 0.45), 0, Math.max(0, W.length - 1))
     if (kind === 'gank') winLoss = Math.min(winLoss, 1)
 
@@ -604,17 +622,17 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
   // ---- objectives ----
   function objectiveAvailable(now: number): 'baron' | 'elder' | 'dragon' | 'herald' | 'grubs' | null {
     if (now >= elderAt) return 'elder'
-    if (now >= nextBaron && now >= 1380) return 'baron'
+    if (now >= nextBaron && now >= OBJ_TIME.baron) return 'baron'
     if (soulSide === null && now >= nextDragon && cnt.dragons.blue < 4 && cnt.dragons.red < 4) return 'dragon'
-    if (!heraldTaken && now >= 840 && now < 1185) return 'herald'
-    if (grubsLeft > 0 && now >= 360 && now < 840) return 'grubs'
+    if (!heraldTaken && now >= OBJ_TIME.herald && now < 1185) return 'herald'
+    if (grubsLeft > 0 && now >= OBJ_TIME.grubs && now < OBJ_TIME.grubsEnd) return 'grubs'
     return null
   }
   function giveObjective(w: Side, kind: 'baron' | 'elder' | 'dragon' | 'herald' | 'grubs', now: number, stolen: boolean) {
     const pos = kind === 'dragon' || kind === 'elder' ? OBJ_POS.dragon : OBJ_POS.baron
     if (kind === 'dragon') {
       const type = dragonKinds[Math.min(cnt.dragons.blue + cnt.dragons.red, dragonKinds.length - 1)]
-      cnt.dragons[w]++; nextDragon = now + 300; dragonLog.push(type)
+      cnt.dragons[w]++; nextDragon = now + 300; dragonLog.push(type); dragonBy[w].push(type)
       side$(w).forEach((p) => { addGold(p, 40); p.conf = clamp(p.conf + 0.05, -1.5, 1.5) })
       push({ t: now, type: 'dragon', side: w, x: pos[0], y: pos[1], big: true, text: `${teamName(w)}, ${type} 드래곤 처치${stolen ? ' (스틸!)' : ''} [${cnt.dragons[w]}]` })
       if (cnt.dragons[w] >= 4) {
@@ -626,7 +644,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       side$(w).forEach((p) => addGold(p, 120))
       push({ t: now, type: 'elder', side: w, x: pos[0], y: pos[1], big: true, text: `${teamName(w)}, 장로 드래곤 처치${stolen ? ' (스틸!)' : ''}` })
     } else if (kind === 'baron') {
-      cnt.barons[w]++; nextBaron = now + 600; baronBuff = { side: w, until: now + 180 }
+      cnt.barons[w]++; nextBaron = now + OBJ_TIME.baronRespawn; baronBuff = { side: w, until: now + 180 }
       side$(w).forEach((p) => { addGold(p, 300); p.conf = clamp(p.conf + 0.12, -1.5, 1.5) })
       push({ t: now, type: 'baron', side: w, x: pos[0], y: pos[1], big: true, text: `${teamName(w)}, 내셔 남작 처치${stolen ? ' (스틸!)' : ''}` })
     } else if (kind === 'herald') {
@@ -654,7 +672,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
     const kind = objectiveAvailable(now)
     if (!kind) return false
     // teams with better macro calls make the big objective attempts more often
-    if ((kind === 'baron' || kind === 'elder') && !rng.chance(clamp(0.34 + 0.15 * (parts.reduce((a, p) => a + p.macroSkill, 0) / parts.length - 1) + 0.04 * Math.abs(alive('blue', now).length - alive('red', now).length) + 0.35 * Math.abs(Math.log(Math.max(1, teamGold('blue')) / Math.max(1, teamGold('red')))), 0.22, 0.7))) return false
+    if ((kind === 'baron' || kind === 'elder') && !rng.chance(clamp((0.34 + 0.15 * (parts.reduce((a, p) => a + p.macroSkill, 0) / parts.length - 1) + 0.04 * Math.abs(alive('blue', now).length - alive('red', now).length) + 0.35 * Math.abs(Math.log(Math.max(1, teamGold('blue')) / Math.max(1, teamGold('red'))))) * BARON_GATE, 0.07, 0.4))) return false
     const pos = kind === 'dragon' || kind === 'elder' ? OBJ_POS.dragon : OBJ_POS.baron
     const aliveB = alive('blue', now), aliveR = alive('red', now)
     if (aliveB.length === 0 && aliveR.length === 0) return false

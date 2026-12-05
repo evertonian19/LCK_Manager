@@ -33,3 +33,26 @@ describe('early game', () => {
     for (const e of fights) { expect(e.t).toBeGreaterThanOrEqual(215); expect(e.t).toBeLessThan(260) }
   })
 })
+
+describe('objectives follow the current season', () => {
+  it('only three drake elements spawn in a game and the third one repeats', () => {
+    for (const g of games) {
+      const order = g.dragonOrder
+      expect(new Set(order).size, order.join()).toBe(3)
+      expect(order[3]).toBe(order[2]); expect(order[7]).toBe(order[2])
+    }
+  })
+  it('baron never spawns before 20:00, grubs not before 8:00 and the herald not before 15:00', () => {
+    for (const g of games) for (const e of g.events) {
+      if (e.type === 'baron') expect(e.t).toBeGreaterThanOrEqual(1200)
+      if (e.type === 'grubs') expect(e.t).toBeGreaterThanOrEqual(480)
+      if (e.type === 'herald') expect(e.t).toBeGreaterThanOrEqual(900)
+    }
+  })
+  it('a second baron needs the 6:00 respawn', () => {
+    for (const g of games) {
+      const t = g.events.filter((e) => e.type === 'baron').map((e) => e.t)
+      for (let i = 1; i < t.length; i++) expect(t[i] - t[i - 1]).toBeGreaterThanOrEqual(355)
+    }
+  })
+})
