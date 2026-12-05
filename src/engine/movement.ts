@@ -82,6 +82,8 @@ export function createMovement(ctx: MoveCtx): Mover {
       const e = evs[known], site: XY = [e.x, e.y]
       if (e.type === 'kill') {
         const who = [e.killer, e.victim, ...(e.assists ?? [])].filter((x): x is number => x !== undefined)
+        // a teamfight (four or more involved on a kill): everyone on both teams who is alive walks to it, not only the killer, victim and assisters
+        if (who.length >= 4) for (const p of parts) if (!who.includes(p.idx)) who.push(p.idx)
         acts.push({ from: e.t - 32, until: e.t + 5, site, players: who, spread: 0.03, lane: e.lane })
       } else if (OBJ_KINDS.has(e.type)) {
         // winners take it; the other team is there too when a fight happened at the pit around the same time

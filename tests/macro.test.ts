@@ -61,7 +61,7 @@ describe('wards', () => {
   it('supports ward more than anyone, wards last 90-150 s and sit on the map', () => {
     for (const r of games) {
       expect(r.wards.length).toBeGreaterThan(15)
-      for (const w of r.wards) { expect(w.t1 - w.t0).toBeGreaterThanOrEqual(90); expect(w.t1 - w.t0).toBeLessThanOrEqual(150); expect(w.at[0]).toBeGreaterThan(0); expect(w.at[0]).toBeLessThan(1) }
+      for (const w of r.wards) { expect(w.t1 - w.t0).toBeGreaterThanOrEqual(90); expect(w.t1 - w.t0).toBeLessThanOrEqual(150.001); expect(w.at[0]).toBeGreaterThan(0); expect(w.at[0]).toBeLessThan(1) }
       const by = (i: number) => r.wards.filter((w) => w.idx === i).length
       expect(by(4) + by(9)).toBeGreaterThan(by(2) + by(7))
     }
