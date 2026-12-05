@@ -20,7 +20,7 @@ export const RARE = {
   catchP: 0.8, // a split pusher is caught on the side lane
   counterJg: 0.35, // counter-jungle while the enemy jungler is dead or far away
   invade: 0.02, // level-1 invade
-  flashWaste: 0.0022, // per player and fight: a Flash burned in the wrong direction (more with low mental)
+  flashWaste: 0.003, // per player and fight: a Flash burned in the wrong direction (more with low mental)
   wardCaught: 0.45, // per game: a support caught alone placing vision
   overextend: 1.1, // per game: a laner shoved too far and caught by the jungler
   scuttle: 0.14, // both junglers contest the first scuttle crab (before the aggression scale)

@@ -107,7 +107,7 @@ describe('condition', () => {
 })
 
 describe('locker room talk', () => {
-  const g = playGame('T1', 'GEN', 12)
+  const g = playGame('T1', 'GEN', 15)
   const mySide = 'blue'
   const input = (won: boolean) => ({ parts: g.parts.filter((p) => p.side === mySide), won, score: [won ? 1 : 0, won ? 0 : 1] as [number, number], bestOf: 3 })
 

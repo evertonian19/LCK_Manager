@@ -6,7 +6,7 @@ import type { GameEvent } from './matchSim'
 import { BASE, CAMPS, LANES, OBJ_POS, lanePos, route, routeLength, towerP, type Lane, type XY } from './mapGeo'
 
 type Side = 'blue' | 'red'
-export interface MovePlayer { idx: number; side: Side; role: 'TOP' | 'JGL' | 'MID' | 'ADC' | 'SUP'; home: Lane | 'JGL'; respawnAt: number }
+export interface MovePlayer { idx: number; side: Side; role: 'TOP' | 'JGL' | 'MID' | 'ADC' | 'SUP'; home: Lane | 'JGL'; respawnAt: number; deathAt: number }
 export interface MoveCtx {
   parts: MovePlayer[]
   events: GameEvent[]
@@ -19,10 +19,17 @@ export interface MoveCtx {
   ahead: (s: Side) => boolean
 }
 
-/** Map units per second (≈ 365 game units/s on a 14870-unit map). */
+/** Map units per second (≈ 365 game units/s on a 14870-unit map): the average pace, used for rough estimates. */
 export const SPEED = 365 / 14870
+/** Base move speed (game units/s) by role; everyone buys boots (+45) at the first back. */
+const BASE_MS: Record<MovePlayer['role'], number> = { TOP: 345, JGL: 350, MID: 340, ADC: 330, SUP: 340 }
+const BOOTS_AT = 270
+/** Move speed of a player at game time `s`, in map units per second. */
+export const speedOf = (role: MovePlayer['role'], s: number) => (BASE_MS[role] + (s >= BOOTS_AT ? 45 : 0)) / 14870
+/** The fastest anyone can walk (the quickest role with boots, plus a little slack for small bursts). */
+export const MAX_SPEED = 410 / 14870
 const STEP = 1 // seconds per movement step
-const TRACK = 5 // sub-positions stored per frame
+export const TRACK = 10 // sub-positions stored per frame (one per second)
 const WAVE_SPEED = 0.014 // lane progress per second
 const hash = (a: number, b: number) => { const x = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return (x - Math.floor(x)) * 2 - 1 }
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n))
@@ -140,14 +147,14 @@ export function createMovement(ctx: MoveCtx): Mover {
     }
   }
 
-  function walk(i: number, goal: XY) {
+  function walk(i: number, goal: XY, speed: number) {
     const q = st[i]
     // a goal that only drifted a little (the wave moved) just moves the last waypoint; a new destination is re-routed
     if (!q.goal || dist(q.goal, goal) > 0.08) q.route = route(q.pos, goal)
     else if (q.route.length) q.route[q.route.length - 1] = goal
     else q.route = [goal]
     q.goal = goal
-    let budget = SPEED * STEP
+    let budget = speed * STEP
     while (budget > 0 && q.route.length) {
       const nx = q.route[0], d = dist(q.pos, nx)
       if (d <= budget) { q.pos = nx; q.route.shift(); budget -= d } else { q.pos = [q.pos[0] + ((nx[0] - q.pos[0]) / d) * budget, q.pos[1] + ((nx[1] - q.pos[1]) / d) * budget]; budget = 0 }
@@ -165,7 +172,7 @@ export function createMovement(ctx: MoveCtx): Mover {
       updateWave(s)
       for (const p of parts) {
         const q = st[p.idx]
-        if (p.respawnAt > s) { q.pos = [...BASE[p.side]] as XY; q.route = []; q.goal = null; q.plan = undefined; continue }
+        if (p.deathAt <= s && s < p.respawnAt) { q.pos = [...BASE[p.side]] as XY; q.route = []; q.goal = null; q.plan = undefined; continue }
         if (q.plan && s >= q.plan.start) {
           if (s < q.plan.end) continue // channelling, then dashing: untargetable, nobody walks
           q.pos = [...q.plan.to] as XY; q.route = []; q.goal = null; q.plan = undefined
@@ -174,7 +181,7 @@ export function createMovement(ctx: MoveCtx): Mover {
           if (s >= q.tpAt) { q.pos = [...BASE[p.side]] as XY; q.route = []; q.goal = null; q.tpAt = -1 }
           continue
         }
-        walk(p.idx, goalOf(p, s))
+        walk(p.idx, goalOf(p, s), speedOf(p.role, s))
       }
       if (marks.includes(k)) for (const p of parts) for (let j = 0; j < TRACK; j++) if (marks[j] === k) track[p.idx][j] = [Math.round(st[p.idx].pos[0] * 1000) / 1000, Math.round(st[p.idx].pos[1] * 1000) / 1000]
     }
@@ -188,7 +195,7 @@ export function createMovement(ctx: MoveCtx): Mover {
   return {
     advance,
     pos: (i) => st[i].pos,
-    eta: (i, to) => routeLength(st[i].pos, to) / SPEED,
+    eta: (i, to) => routeLength(st[i].pos, to) / speedOf(parts[i].role, lastT),
     wave: (l) => wave[LANES.indexOf(l)],
     recall: (i, now) => { if (parts[i].respawnAt <= now) st[i].tpAt = now },
     get lastT() { return lastT },

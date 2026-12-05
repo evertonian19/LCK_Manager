@@ -27,7 +27,7 @@ function ItemSlot({ id }: { id?: number }) {
 
 function PlayerRow({ r, f, i, t }: { r: MatchResult; f: MatchResult['frames'][number]; i: number; t: number }) {
   const p = r.parts[i]
-  const dead = t < f.respawnAt[i]
+  const dead = t >= f.deadFrom[i] && t < f.respawnAt[i]
   const items = f.items[i]
   return (
     <div className={`mh-row ${p.side} ${dead ? 'dead' : ''}`}>

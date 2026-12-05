@@ -233,6 +233,8 @@ export function Minimap({ result, timeRef, size = 640 }: { result: MatchResult; 
         const tr = f1.track?.[i]
         if (tr?.length) {
           const pts = [f0.pos[i], ...tr], x = k * (pts.length - 1), j = Math.min(pts.length - 2, Math.floor(x)), fr = x - j
+          // a recall, teleport or respawn is a jump between two samples: appear at the destination instead of sliding across the map
+          if (Math.hypot(pts[j + 1][0] - pts[j][0], pts[j + 1][1] - pts[j][1]) > 0.05) return (fr < 0.5 ? pts[j] : pts[j + 1]) as XY
           return [pts[j][0] + (pts[j + 1][0] - pts[j][0]) * fr, pts[j][1] + (pts[j + 1][1] - pts[j][1]) * fr] as XY
         }
         const a = f0.pos[i], b = f1.pos[i]
@@ -254,7 +256,7 @@ export function Minimap({ result, timeRef, size = 640 }: { result: MatchResult; 
       // --- dead champions wait at their fountain with a respawn countdown ---
       const R = S * 0.027
       result.parts.forEach((p, i) => {
-        const dead = t < f0.respawnAt[i]
+        const dead = t >= f0.deadFrom[i] && t < f0.respawnAt[i]
         if (!dead) return
         const base = BASE[p.side], n = p.idx % 5
         const at: XY = [base[0] + (n - 2) * 0.036 + (p.side === 'blue' ? 0.03 : -0.03), base[1] + (p.side === 'blue' ? -0.075 : 0.075)]
@@ -267,7 +269,7 @@ export function Minimap({ result, timeRef, size = 640 }: { result: MatchResult; 
 
       // --- living champions ---
       result.parts.forEach((p, i) => {
-        if (t < f0.respawnAt[i]) return
+        if (t >= f0.deadFrom[i] && t < f0.respawnAt[i]) return
         const [x, y] = px(cur[i])
         const color = p.side === 'blue' ? BLUE : RED
         ctx.save()

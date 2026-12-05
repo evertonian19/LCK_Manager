@@ -57,7 +57,8 @@ export interface Frame {
   towerDown: { blue: number[]; red: number[] }  // per lane TOP/MID/BOT: towers lost by that side
   items: number[][]               // per player: item ids held (finished items + a component while saving up)
   campUp: number[]                // per CAMPS entry: game time (s) the camp is available again (<= t means up)
-  respawnAt: number[]             // per player: game time (s) he is alive again (<= t means alive)
+  respawnAt: number[]             // per player: game time (s) he is alive again
+  deadFrom: number[]              // per player: game time (s) of his latest death; he is dead while deadFrom <= t < respawnAt (a kill can lie a few seconds after the frame it was decided in)
 }
 export interface PartResult {
   idx: number; side: Side; role: Pos; playerId: string; ign: string; champId: string
@@ -94,7 +95,7 @@ interface P {
   dmgW: number; splitPush: number
   gold: number; xp: number; kills: number; deaths: number; assists: number; cs: number
   dmgDealt: number; dmgTaken: number; vision: number
-  respawnAt: number; streak: number; pos: XY; home: Lane | 'JGL'
+  respawnAt: number; deathAt: number; streak: number; pos: XY; home: Lane | 'JGL'
   /** In-game confidence (-1.5..1.5): starts from mental/series momentum, rises with kills and objectives, falls with deaths; +-2% strength. */
   conf: number; confBase: number
   csm: number                  // this player's creep score per minute over a whole game (role norm blended with his real record)
@@ -255,7 +256,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
         dmgW: ROLE_DMG[ROLES[i]] * (0.85 + ch.traits.burst * 0.03 + ch.traits.scaling * 0.01) * (st && st.games >= 10 && st.dmgPct > 0 ? clamp(1 + (st.dmgPct / DMGPCT_MEAN[ROLES[i]] - 1) * 0.6 * Math.min(1, st.games / 30), 0.8, 1.25) : 1),
         visionF: st && st.games >= 10 && st.vspm > 0 ? clamp(1 + (st.vspm / VSPM_MEAN[ROLES[i]] - 1) * 0.8 * Math.min(1, st.games / 30), 0.7, 1.4) : 1, splitPush: clamp(ch.traits.splitPush + fx.split, 0, 10),
         gold: 500, xp: 0, kills: 0, deaths: 0, assists: 0, cs: 0, dmgDealt: 0, dmgTaken: 0, vision: 0,
-        respawnAt: 0, streak: 0, pos: [...BASE[side]] as XY, home: HOME[ROLES[i]],
+        respawnAt: 0, deathAt: 0, streak: 0, pos: [...BASE[side]] as XY, home: HOME[ROLES[i]],
         conf: confBase0, confBase: confBase0,
         mech: a.mechanics, temper: beh.temper, resilience: beh.resilience, ambition: beh.ambition, ecc, prop: propensity(pl),
         tp: spells.includes('Teleport'), tpReadyAt: 0, ignite: spells.includes('Ignite'), exhaust: spells.includes('Exhaust'), ghost: spells.includes('Ghost'), cleanse: spells.includes('Cleanse'),
@@ -522,7 +523,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
         v.deaths++; v.streak = 0
         killer.conf = clamp(killer.conf + 0.14, -1.5, 1.5); assistants.forEach((a) => (a.conf = clamp(a.conf + 0.05, -1.5, 1.5)))
         v.conf = clamp(v.conf - 0.18 * (1.35 - v.mental / 100), -1.5, 1.5) // a steady head takes a death better
-        v.respawnAt = now + off + respawnSec(v, now)
+        v.deathAt = now + off; v.respawnAt = v.deathAt + respawnSec(v, now)
         push({
           t: now + off, type: 'kill', side: killerSide, x: site[0], y: site[1], lane, killer: killer.idx, victim: v.idx, assists: assistants.map((a) => a.idx),
           text: killText(killer, v, solo && kind === 'skirmish', tag), rare: firstKill ? 'firstblood' : undefined,
@@ -1231,7 +1232,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
     parts.forEach((p, i) => (p.pos = pos[i]))
     frames.push({
       t: now,
-      pos: pos.map((p) => [...p] as XY), track: mv.track, alive: parts.map((p) => p.respawnAt <= now),
+      pos: pos.map((p) => [...p] as XY), track: mv.track, alive: parts.map((p) => !(p.deathAt <= now && now < p.respawnAt)),
       gold: parts.map((p) => Math.round(p.gold)), level: parts.map(level), kills: parts.map((p) => p.kills),
       deaths: parts.map((p) => p.deaths), assists: parts.map((p) => p.assists), cs: parts.map((p) => Math.round(p.cs)),
       dmg: parts.map((p) => Math.round(p.dmgDealt)),
@@ -1240,7 +1241,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       dragons: [cnt.dragons.blue, cnt.dragons.red], barons: [cnt.barons.blue, cnt.barons.red],
       grubs: [cnt.grubs.blue, cnt.grubs.red], heralds: [cnt.heralds.blue, cnt.heralds.red], plates: [cnt.plates.blue, cnt.plates.red],
       towerDown: { blue: [...towerDown.blue], red: [...towerDown.red] },
-      items: parts.map((p) => [...p.items]), campUp: [...campUp], respawnAt: parts.map((p) => Math.round(p.respawnAt)),
+      items: parts.map((p) => [...p.items]), campUp: [...campUp], respawnAt: parts.map((p) => Math.round(p.respawnAt)), deadFrom: parts.map((p) => Math.round(p.deathAt * 10) / 10),
     })
   }
 

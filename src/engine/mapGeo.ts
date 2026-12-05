@@ -89,7 +89,8 @@ export const CAMPS: { kind: CampKind; pos: XY; side: 'blue' | 'red' | null }[] =
 export const CAMP_FIRST: number[] = CAMPS.map((c) => (c.kind === 'scuttle' ? 210 : 90))
 export const CAMP_RESPAWN: number[] = CAMPS.map((c) => (c.kind === 'scuttle' ? 150 : c.kind === 'blue' || c.kind === 'red' ? 300 : 135))
 
-// ---- navigation graph: lane points, jungle camps, river and objective pits. Champions walk along it instead of straight through walls. ----
+// ---- navigation graph: hand-authored. Nodes are the lane vertices, the jungle camps, the pits and a few junction points; links follow the paths
+// champions really take (lane, jungle exits, river). Everything is authored for the blue half and mirrored for red. ----
 const NAV: XY[] = []
 const near = (p: XY, q: XY) => Math.hypot(p[0] - q[0], p[1] - q[1])
 const addNav = (p: XY) => { const i = NAV.findIndex((q) => near(p, q) < 0.012); if (i >= 0) return i; NAV.push(p); return NAV.length - 1 }
@@ -97,14 +98,37 @@ const NAV_EDGES: [number, number][] = []
 for (const l of LANES) { const ids = PATHS[l].map(addNav); for (let i = 1; i < ids.length; i++) NAV_EDGES.push([ids[i - 1], ids[i]]) }
 CAMPS.forEach((c) => addNav(c.pos))
 addNav(OBJ_POS.dragon); addNav(OBJ_POS.baron)
-// river between the baron and dragon pits plus points inside each jungle quadrant
-;([[6200, 8900], [7435, 7490], [8700, 6100], [3000, 5300], [5400, 7000], [9500, 9200], [11800, 7000], [11800, 9700], [3000, 9800], [5600, 3300], [9300, 5600], [7700, 11800], [7100, 2900]] as XY[]).forEach((g) => addNav(fromGame(g)))
-{
-  const K = 4
-  NAV.forEach((p, i) => {
-    NAV.map((q, j) => [j, near(p, q)] as [number, number]).filter(([j]) => j !== i).sort((a, b) => a[1] - b[1]).slice(0, K).forEach(([j]) => NAV_EDGES.push([i, j]))
-  })
+// game coordinates of the blue half's lane vertices, camps, pits and junction points (names only for reading)
+const G = {
+  tInhib: [1169, 4287], tInner: [1512, 6699], tOuter: [981, 10441],
+  mInhib: [3651, 3696], mInner: [5048, 4812], mOuter: [5846, 6396], mid: [7435, 7490],
+  bInhib: [4281, 1253], bInner: [6919, 1483], bOuter: [10504, 1029],
+  buff: [3821, 7901], gromp: [2112, 8372], wolves: [3800, 6500], raptors: [6830, 5410], red: [7762, 3994], krugs: [8400, 2700],
+  dragon: [9866, 4414], baron: [5007, 10471], scuttleTop: [4400, 9600], scuttleBot: [10470, 5380],
+  j1: [3000, 5300], j2: [5400, 7000], j3: [3000, 9800], j4: [5600, 3300], j5: [7100, 2900], riverTop: [6200, 8900], riverBot: [8700, 6100],
+  // red-side camps that the blue half links to (mirror images of blue camps)
+  rRaptors: [W - 6830, H - 5410], rRed: [W - 7762, H - 3994], rKrugs: [W - 8400, H - 2700],
+} as Record<string, XY>
+const LINKS: [string, string][] = [
+  // blue top jungle: buff, gromp, wolves and their exits to the top lane, the mid lane and the base side
+  ['buff', 'wolves'], ['buff', 'gromp'], ['buff', 'j2'], ['buff', 'j3'], ['gromp', 'j3'], ['gromp', 'tInner'], ['gromp', 'tOuter'],
+  ['wolves', 'j1'], ['wolves', 'j2'], ['j1', 'tInhib'], ['j1', 'tInner'], ['j1', 'mInhib'], ['j2', 'mOuter'], ['j2', 'riverTop'], ['j3', 'tOuter'], ['j3', 'scuttleTop'],
+  // top river: scuttle crab, baron pit and the way into the red jungle behind it
+  ['scuttleTop', 'baron'], ['scuttleTop', 'riverTop'], ['baron', 'riverTop'], ['baron', 'rRed'], ['baron', 'rKrugs'],
+  // mid and the river towards the dragon pit
+  ['riverTop', 'mid'], ['riverTop', 'rRaptors'], ['mid', 'riverBot'], ['mInner', 'j4'], ['mOuter', 'raptors'],
+  // blue bottom jungle: raptors, red buff, krugs and the way to the bot lane
+  ['raptors', 'red'], ['raptors', 'riverBot'], ['raptors', 'j4'], ['red', 'krugs'], ['red', 'j5'], ['j4', 'j5'], ['j4', 'mInhib'], ['j4', 'bInhib'], ['j5', 'bInner'], ['krugs', 'bInner'], ['krugs', 'bOuter'],
+  // dragon pit and its crab
+  ['riverBot', 'dragon'], ['riverBot', 'scuttleBot'], ['dragon', 'scuttleBot'], ['dragon', 'red'], ['dragon', 'krugs'],
+]
+const gm = (n: string): XY => fromGame(G[n]), gmM = (n: string): XY => fromGame(mirror(G[n]))
+for (const [a, b] of LINKS) {
+  NAV_EDGES.push([addNav(gm(a)), addNav(gm(b))])
+  NAV_EDGES.push([addNav(gmM(a)), addNav(gmM(b))])
 }
+export const NAV_NODES = NAV
+export const NAV_LINKS = NAV_EDGES
 const NN = NAV.length
 const DIST: number[][] = Array.from({ length: NN }, (_, i) => Array.from({ length: NN }, (_, j) => (i === j ? 0 : Infinity)))
 const NEXT: number[][] = Array.from({ length: NN }, (_, i) => Array.from({ length: NN }, (_, j) => (i === j ? j : -1)))
@@ -112,11 +136,17 @@ for (const [a, b] of NAV_EDGES) { const d = near(NAV[a], NAV[b]); if (d < DIST[a
 for (let k = 0; k < NN; k++) for (let i = 0; i < NN; i++) for (let j = 0; j < NN; j++) {
   if (DIST[i][k] + DIST[k][j] < DIST[i][j]) { DIST[i][j] = DIST[i][k] + DIST[k][j]; NEXT[i][j] = NEXT[i][k] }
 }
-const nearestNav = (p: XY) => { let b = 0, bd = Infinity; for (let i = 0; i < NN; i++) { const d = near(p, NAV[i]); if (d < bd) { bd = d; b = i } } return b }
+
 
 /** Waypoints (ending at `to`) for walking from `from` to `to` over the navigation graph. */
 export function route(from: XY, to: XY): XY[] {
-  const a = nearestNav(from), b = nearestNav(to)
+  // enter and leave the graph at whichever of the three nearest nodes gives the shortest total walk
+  const nearest3 = (p: XY) => NAV.map((q, i) => [i, near(p, q)] as [number, number]).sort((x, y) => x[1] - y[1]).slice(0, 3)
+  let a = 0, b = 0, best = Infinity
+  for (const [i, di] of nearest3(from)) for (const [j, dj] of nearest3(to)) {
+    const d = di + DIST[i][j] + dj
+    if (d < best) { best = d; a = i; b = j }
+  }
   const pts: XY[] = []
   for (let c = a; c !== b && c >= 0; c = NEXT[c][b]) pts.push(NAV[c])
   pts.push(NAV[b])
