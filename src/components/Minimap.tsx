@@ -185,6 +185,46 @@ export function Minimap({ result, timeRef, size = 640 }: { result: MatchResult; 
         ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.stroke()
       }
 
+      // --- Teleport: casting ring at the start, a beam with a travelling orb during the dash, a burst on arrival ---
+      for (const e of result.events) {
+        if (e.type !== 'tp' || !e.from || e.dur === undefined) continue
+        const age = t - e.t
+        if (age < 0 || age > e.dur + 1.3) continue
+        const ch = Math.min(age, 3), side = e.side === 'blue' ? BLUE : RED
+        const [fx, fy] = px(e.from), [tx, ty] = px([e.x, e.y]), u = Math.max(0, Math.min(1, (age - 3) / Math.max(0.3, e.dur - 3)))
+        ctx.save()
+        ctx.lineCap = 'round'
+        if (age < e.dur) {
+          // the destination is marked from the first second of the channel
+          ctx.strokeStyle = 'rgba(190,120,255,0.55)'; ctx.setLineDash([3, 4]); ctx.lineWidth = 1.5
+          ctx.beginPath(); ctx.arc(tx, ty, 9 + 2 * Math.sin(age * 6), 0, 7); ctx.stroke(); ctx.setLineDash([])
+        }
+        if (age < 3.2) {
+          // casting circle at the source: shrinks while the channel fills, with a sweeping arc
+          const rr = 20 - 11 * (ch / 3), fill = ch / 3
+          ctx.strokeStyle = 'rgba(190,120,255,0.9)'; ctx.lineWidth = 2.5
+          ctx.beginPath(); ctx.arc(fx, fy, rr, 0, 7); ctx.stroke()
+          ctx.strokeStyle = side; ctx.lineWidth = 3
+          ctx.beginPath(); ctx.arc(fx, fy, rr + 4, -Math.PI / 2, -Math.PI / 2 + fill * Math.PI * 2); ctx.stroke()
+          ctx.fillStyle = `rgba(190,120,255,${0.12 + 0.2 * fill})`; ctx.beginPath(); ctx.arc(fx, fy, rr, 0, 7); ctx.fill()
+        } else if (age < e.dur) {
+          const ox = fx + (tx - fx) * u, oy = fy + (ty - fy) * u
+          const g = ctx.createLinearGradient(fx, fy, ox, oy)
+          g.addColorStop(0, 'rgba(190,120,255,0)'); g.addColorStop(1, 'rgba(225,190,255,0.95)')
+          ctx.strokeStyle = g; ctx.lineWidth = 3
+          ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(ox, oy); ctx.stroke()
+          ctx.fillStyle = '#f1e0ff'; ctx.shadowColor = '#b46cff'; ctx.shadowBlur = 12
+          ctx.beginPath(); ctx.arc(ox, oy, 4.5, 0, 7); ctx.fill()
+        } else {
+          const k2 = (age - e.dur) / 1.3, rr = 8 + 26 * k2
+          ctx.strokeStyle = `rgba(210,160,255,${1 - k2})`; ctx.lineWidth = 3
+          ctx.beginPath(); ctx.arc(tx, ty, rr, 0, 7); ctx.stroke()
+          ctx.strokeStyle = `rgba(255,255,255,${0.8 * (1 - k2)})`; ctx.lineWidth = 2
+          ctx.beginPath(); ctx.arc(tx, ty, rr * 0.55, 0, 7); ctx.stroke()
+        }
+        ctx.restore()
+      }
+
       // --- champion positions (interpolated), trails ---
       if (t < lastT - 0.5 || t - lastT > 15) trail.forEach((tr) => (tr.length = 0))
       lastT = t

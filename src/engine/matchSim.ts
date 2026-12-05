@@ -10,7 +10,7 @@ import { eccentricityOf } from './rookies'
 import { DEFAULT_SPELLS, pickAltSpells, spellText, type SpellPair } from './spells'
 import { metaFit, tierPower } from './meta'
 import { Rng } from './rng'
-import { RARE, propensity, behaviourOf, type RareKind } from './rareCases'
+import { RARE, TP, propensity, behaviourOf, type RareKind } from './rareCases'
 import { CONCEPT_FX, STYLE_FX, conceptOf, planFactor, type Concept, type Style, type TeamPlan } from './tactics'
 
 // ---------- public types ----------
@@ -36,12 +36,14 @@ export interface MatchSetup {
   confidence?: Record<string, number>
 }
 
-export type EventType = 'kill' | 'fight' | 'dragon' | 'grubs' | 'herald' | 'baron' | 'elder' | 'tower' | 'inhib' | 'nexus' | 'steal' | 'item' | 'quirk'
+export type EventType = 'kill' | 'fight' | 'dragon' | 'grubs' | 'herald' | 'baron' | 'elder' | 'tower' | 'inhib' | 'nexus' | 'steal' | 'item' | 'quirk' | 'tp'
 export interface GameEvent {
   t: number; type: EventType; side: Side; x: number; y: number; text: string
   killer?: number; victim?: number; assists?: number[]; lane?: Lane; big?: boolean
   /** A rare situation (see rareCases.ts): shown as a highlight after the game. */
   rare?: RareKind
+  /** Teleport: where the channel starts and how long channel plus dash last (x/y is the destination, t the start of the channel). */
+  from?: XY; dur?: number
 }
 export interface Frame {
   t: number
@@ -99,7 +101,7 @@ interface P {
   spells: SpellPair; quirk: string | null
   /** Rare-situation inputs: mechanics, personality (0-100), eccentricity, real-stat propensities, spell flags, tilt state. */
   mech: number; temper: number; resilience: number; ambition: number; ecc: number; prop: { solo: number; fb: number; fbVictim: number }
-  tp: boolean; ignite: boolean; exhaust: boolean; ghost: boolean; cleanse: boolean
+  tp: boolean; tpReadyAt: number; ignite: boolean; exhaust: boolean; ghost: boolean; cleanse: boolean
   tiltUntil: number; deathTimes: number[]; cvMul: number
 }
 
@@ -222,7 +224,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
         respawnAt: 0, streak: 0, pos: [...BASE[side]] as XY, home: HOME[ROLES[i]],
         conf: confBase0, confBase: confBase0,
         mech: a.mechanics, temper: beh.temper, resilience: beh.resilience, ambition: beh.ambition, ecc, prop: propensity(pl),
-        tp: spells.includes('Teleport'), ignite: spells.includes('Ignite'), exhaust: spells.includes('Exhaust'), ghost: spells.includes('Ghost'), cleanse: spells.includes('Cleanse'),
+        tp: spells.includes('Teleport'), tpReadyAt: 0, ignite: spells.includes('Ignite'), exhaust: spells.includes('Exhaust'), ghost: spells.includes('Ghost'), cleanse: spells.includes('Cleanse'),
         tiltUntil: 0, deathTimes: [], cvMul: 1,
       })
       if (dayRare) dayEvents.push({ idx, kind: dayRare })
@@ -362,6 +364,22 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
   let mods: Map<P, number> | null = null
   let curObj: string | null = null // the objective an 'objective' fight is for
   const addMod = (p: P, f: number) => { mods ??= new Map(); mods.set(p, (mods.get(p) ?? 1) * f) }
+  /**
+   * A Teleport (see TP in rareCases.ts): channel from `start`, a dash to the destination, then the cooldown. The upgrade at 10:00 puts a spell that is
+   * still on cooldown back to a 2 s cooldown; afterwards the cooldown follows the player's level.
+   */
+  function tpUse(p: P, from: XY, to: XY, start: number, text: string, rareTag?: RareKind): number {
+    const unleashed = start >= TP.unleashedAt
+    const dash = TP.dash(Math.hypot(to[0] - from[0], to[1] - from[1]), unleashed), dur = TP.channel + dash, end = start + dur
+    push({ t: start, type: 'tp', side: p.side, x: to[0], y: to[1], from: [from[0], from[1]], dur, killer: p.idx, rare: rareTag, text })
+    const cd = end >= TP.unleashedAt ? TP.unleashedCd(level(p)) : TP.cd
+    p.tpReadyAt = start < TP.unleashedAt && end + cd > TP.unleashedAt ? TP.unleashedAt + TP.afterUpgrade : end + cd
+    return dur
+  }
+  /** A landing spot a little off the exact site (drawn from the rare stream so the main random sequence is untouched). */
+  const landing = (site: XY, a = 0.02): XY => [clamp(site[0] + rare.range(-a, a), 0.03, 0.97), clamp(site[1] + rare.range(-a, a), 0.03, 0.97)]
+  /** Seconds a Teleport from `p`'s position to `site` would take (channel + dash), for planning when a fight can start. */
+  const tpTime = (p: P, site: XY, at: number) => TP.channel + TP.dash(Math.hypot(site[0] - mover.pos(p.idx)[0], site[1] - mover.pos(p.idx)[1]), at >= TP.unleashedAt)
   function resolveFight(bluePs: P[], redPs: P[], kind: 'skirmish' | 'teamfight' | 'gank' | 'objective' | 'siege', site: XY, now: number, lane?: Lane, tag?: 'dive'): FightOut | null {
     const out = resolveFightCore(bluePs, redPs, kind, site, now, lane, tag)
     mods = null
@@ -369,15 +387,6 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
   }
   function resolveFightCore(bluePs: P[], redPs: P[], kind: 'skirmish' | 'teamfight' | 'gank' | 'objective' | 'siege', site: XY, now: number, lane?: Lane, tag?: 'dive'): FightOut | null {
     if (!bluePs.length || !redPs.length) return null
-    // rare: a top laner's teleport flank in a big fight; clutch and choke players in the baron / elder fight (rolled on the rare stream, paired so the average holds)
-    if ((kind === 'teamfight' && now >= 840) || kind === 'objective') {
-      for (const p of [...bluePs, ...redPs]) {
-        if (p.role === 'TOP' && p.tp && now >= 840 && rare.chance(RARE.tpFlank * clamp(1 + (p.macro - 60) / 60, 0.4, 2))) {
-          addMod(p, 1.4)
-          push({ t: now, type: 'fight', side: p.side, x: site[0], y: site[1], rare: 'tp', killer: p.idx, text: `🌀 ${nm(p)}, 텔레포트로 측면을 파고든다` })
-        }
-      }
-    }
     if (kind === 'objective' && (curObj === 'baron' || curObj === 'elder')) {
       for (const p of [...bluePs, ...redPs]) {
         const pc = RARE.clutch * clamp(1 + (p.mental - 60) / 60 + (p.ambition - 50) / 200, 0.2, 2.4), pk = RARE.choke * clamp(1 - (p.resilience - 50) / 70, 0.3, 2.2)
@@ -670,6 +679,15 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
         break
       }
     }
+    // Teleport users far from the pit teleport in (to a ward, minion or turret near it) instead of walking; they arrive about when the fight starts
+    if (kind !== 'grubs' && now >= 240) {
+      for (const p of [...aliveB, ...aliveR]) {
+        if (p.tp && now >= p.tpReadyAt && mover.eta(p.idx, pos) > 22 && rare.chance(TP.joinP * clamp(0.6 + p.macro / 100, 0.6, 1.4) * (p.role === 'TOP' ? 1 : 0.6))) {
+          tpUse(p, mover.pos(p.idx), landing(pos), now, `🌀 ${nm(p)}, 텔레포트로 ${kind === 'dragon' ? '드래곤' : kind === 'herald' ? '전령' : kind === 'baron' ? '바론' : '장로'} 싸움에 합류`, 'tp')
+          addMod(p, 1.05)
+        }
+      }
+    }
     let threw = false
     if (kind === 'baron' && goldLead(attacker) > 0.1) {
       const mm = attAlive.reduce((a, p) => a + p.mental, 0) / Math.max(1, attAlive.length), cc = attAlive.reduce((a, p) => a + p.consistency, 0) / Math.max(1, attAlive.length)
@@ -782,7 +800,14 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       p.gold += (m >= 1.83 ? 20.4 : 0) + csGain * 21 + (p.role === 'SUP' && m >= 3 ? 8 : 0) + ROLE_AMBIENT[p.role]
       if (m >= 1.4) p.xp += 96 * (p.role === 'SUP' ? 0.82 : p.role === 'JGL' ? 0.95 : 1)
       p.vision += ROLE_VISION[p.role] * (0.85 + 0.15 * p.macroSkill) * (m > 5 ? 1.15 : 0.8)
-      if (now >= p.nextBack) { shop(p, now); mover.recall(p.idx, now); p.nextBack = now + rng.range(150, 270) }
+      if (now >= p.nextBack) {
+        shop(p, now); mover.recall(p.idx, now); p.nextBack = now + rng.range(150, 270)
+        // a top or mid laner with a ready Teleport lands back on the wave instead of walking from the fountain
+        if (p.tp && (p.role === 'TOP' || p.role === 'MID') && m >= 3 && m < 14 && now >= p.tpReadyAt && rare.chance(TP.backP)) {
+          const l: Lane = p.role === 'TOP' ? 'TOP' : 'MID', to = lanePos(l, mover.wave(l))
+          tpUse(p, BASE[p.side], landing(to, 0.015), now + 1.5, `🌀 ${nm(p)}, 귀환 후 텔레포트로 라인 복귀`)
+        }
+      }
     }
     clearCamps(now)
     if (!invadeChecked && now >= 60) {
@@ -936,10 +961,20 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       const site = obj ? (obj === 'dragon' || obj === 'elder' ? OBJ_POS.dragon : OBJ_POS.baron) : lanePos(l, mover.wave(l))
       const reach = (ps: P[]) => ps.filter((p) => mover.eta(p.idx, site) <= 32)
       const rb = reach(aB), rr = reach(aR)
-      if (rb.length < 3 || rr.length < 3) return
-      const ready = mover.lastT + Math.max(...[...rb, ...rr].map((p) => mover.eta(p.idx, site)))
-      const when = Math.max(now, ready - 3)
-      const f = resolveFight(rb, rr, 'teamfight', jitter(site, 0.02), when, l)
+      // Teleport users who cannot walk there in time teleport in (to an allied minion, ward or turret near the fight), but only if the Teleport is ready
+      const joiners = [...aB.filter((p) => !rb.includes(p)), ...aR.filter((p) => !rr.includes(p))].filter((p) => p.tp && m >= 4 && now >= p.tpReadyAt
+        && rare.chance(TP.joinP * clamp(0.6 + p.macro / 100, 0.6, 1.4) * (p.role === 'TOP' ? 1 : 0.6)))
+      const gb = [...rb, ...joiners.filter((p) => p.side === 'blue')], gr = [...rr, ...joiners.filter((p) => p.side === 'red')]
+      if (gb.length < 3 || gr.length < 3) return
+      const ready = mover.lastT + Math.max(0, ...[...rb, ...rr].map((p) => mover.eta(p.idx, site)))
+      const tpWait = Math.max(0, ...joiners.map((p) => tpTime(p, site, now) + 0.5))
+      const when = Math.max(now, ready - 3, now + tpWait)
+      for (const p of joiners) {
+        const dur = tpTime(p, site, when)
+        tpUse(p, mover.pos(p.idx), landing(site), when - dur, `🌀 ${nm(p)}, 텔레포트로 ${objectiveAvailable(now) ? '오브젝트 한타' : '한타'}에 합류`, 'tp')
+        addMod(p, 1.05) // arriving from out of sight
+      }
+      const f = resolveFight(gb, gr, 'teamfight', jitter(site, 0.02), when, l)
       if (f) convert(f.winner, f, l, when + 10)
       return
     }

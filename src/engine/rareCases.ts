@@ -24,7 +24,6 @@ export const RARE = {
   lastStand: 0.3, // defenders turn a failed nexus attempt into a counter-push
   rematch: 0.25, // a solo-killed hot-head goes back for revenge
   freeze: 0.05, // wave freeze / mismanaged wave in a lane
-  tpFlank: 0.025,
 }
 
 export type RareKind =
@@ -35,7 +34,7 @@ export const RARE_LABEL: Record<RareKind, { icon: string; name: string }> = {
   choke: { icon: '😰', name: '긴장' }, smite: { icon: '🎯', name: '강타 싸움' }, throw: { icon: '🐍', name: '바론 스로우' }, dive: { icon: '🔄', name: '다이브 역관광' },
   vision: { icon: '👁', name: '시야 픽' }, catch: { icon: '🪤', name: '사이드 잘림' }, counterjg: { icon: '🦊', name: '카정' }, invade: { icon: '⚔️', name: '레벨1 인베이드' },
   outplay: { icon: '✨', name: '슈퍼플레이' }, laststand: { icon: '🛡', name: '넥서스 앞 역전' }, revenge: { icon: '😤', name: '복수전' }, freeze: { icon: '🧊', name: '웨이브 관리' },
-  tp: { icon: '🌀', name: '텔포 플랭크' }, firstblood: { icon: '🩸', name: '퍼스트 블러드' }, multikill: { icon: '💥', name: '멀티킬' }, shutdown: { icon: '💰', name: '셧다운' }, roam: { icon: '🏃', name: '미드 로밍' },
+  tp: { icon: '🌀', name: '텔레포트 합류' }, firstblood: { icon: '🩸', name: '퍼스트 블러드' }, multikill: { icon: '💥', name: '멀티킬' }, shutdown: { icon: '💰', name: '셧다운' }, roam: { icon: '🏃', name: '미드 로밍' },
 }
 
 // ---- propensities from the player's real stats (Player.stats), as a multiplier around 1 for his role ----
@@ -63,3 +62,17 @@ export function propensity(p: Pick<Player, 'role' | 'stats'>): Propensity {
 /** Personality plus the measured behaviour traits that rare situations use. */
 export function behaviourOf(p: Pick<Player, 'ign' | 'attrs' | 'traitBias'>): Personality { return personalityOf(p) }
 export type { Pos }
+
+/**
+ * Teleport as it plays on Summoner's Rift (LoL wiki, "Teleport" / "Unleashed Teleport", checked for patch 26.x):
+ * 300 s cooldown, 3 s channel, then a 0.5-5 s dash to an allied turret, minion or ward; the cooldown starts when the dash ends.
+ * At 10:00 it becomes Unleashed Teleport (cooldown 330 s at level 1 down to 240 s at level 18, dash 0.5-4 s, a 2 s cooldown right after the upgrade).
+ */
+export const TP = {
+  channel: 3, cd: 300, unleashedAt: 600, afterUpgrade: 2,
+  unleashedCd: (level: number) => 330 - (90 * (Math.max(1, Math.min(18, level)) - 1)) / 17,
+  /** dash seconds for a straight distance on the unit map (the map diagonal is about 1.4) */
+  dash: (dist: number, unleashed: boolean) => 0.5 + Math.min(1, dist / 1.4) * (unleashed ? 3.5 : 4.5),
+  joinP: 0.5, // chance that a ready Teleport user who cannot walk to a group fight in time teleports in
+  backP: 0.85, // chance that a ready top or mid laner teleports back to lane after recalling instead of walking
+}

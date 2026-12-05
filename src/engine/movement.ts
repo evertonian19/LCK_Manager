@@ -30,7 +30,8 @@ const dist = (a: XY, b: XY) => Math.hypot(a[0] - b[0], a[1] - b[1])
 const OBJ_KINDS = new Set(['dragon', 'baron', 'elder', 'herald', 'grubs'])
 
 interface Act { from: number; until: number; site: XY; players?: number[]; side?: Side; lane?: Lane; spread: number }
-interface St { pos: XY; route: XY[]; goal: XY | null; tpAt: number }
+interface TpPlan { start: number; end: number; to: XY }
+interface St { pos: XY; route: XY[]; goal: XY | null; tpAt: number; plan?: TpPlan }
 
 export interface Mover {
   advance(now: number): { pos: XY[]; track: XY[][] }
@@ -72,6 +73,9 @@ export function createMovement(ctx: MoveCtx): Mover {
         acts.push({ from: e.t - 14, until: e.t + 3, site, side: e.side, lane: e.lane, spread: 0.03 })
       } else if (e.type === 'nexus') {
         acts.push({ from: e.t - 22, until: e.t + 10, site, side: e.side, spread: 0.05 })
+      } else if (e.type === 'tp' && e.killer !== undefined && e.dur !== undefined) {
+        // Teleport: stands still for the channel, is gone during the dash and appears at the destination
+        st[e.killer].plan = { start: e.t, end: e.t + e.dur, to: [e.x, e.y] }
       }
     }
   }
@@ -110,6 +114,9 @@ export function createMovement(ctx: MoveCtx): Mover {
   }
 
   function goalOf(p: MovePlayer, s: number): XY {
+    // before the channel starts a Teleport user stays where he is (the fight he teleports into does not pull him over land)
+    const plan = st[p.idx].plan
+    if (plan && s < plan.start) return idleGoal(p, s)
     // fights, objectives and structure attempts: the nearest-in-time window that includes this player
     let best: Act | null = null
     for (const a of acts) {
@@ -158,7 +165,11 @@ export function createMovement(ctx: MoveCtx): Mover {
       updateWave(s)
       for (const p of parts) {
         const q = st[p.idx]
-        if (p.respawnAt > s) { q.pos = [...BASE[p.side]] as XY; q.route = []; q.goal = null; continue }
+        if (p.respawnAt > s) { q.pos = [...BASE[p.side]] as XY; q.route = []; q.goal = null; q.plan = undefined; continue }
+        if (q.plan && s >= q.plan.start) {
+          if (s < q.plan.end) continue // channelling, then dashing: untargetable, nobody walks
+          q.pos = [...q.plan.to] as XY; q.route = []; q.goal = null; q.plan = undefined
+        }
         if (q.tpAt >= 0 && s >= q.tpAt - 8) { // recall: stand still for the channel, then appear at the fountain
           if (s >= q.tpAt) { q.pos = [...BASE[p.side]] as XY; q.route = []; q.goal = null; q.tpAt = -1 }
           continue
