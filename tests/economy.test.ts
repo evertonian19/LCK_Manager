@@ -43,7 +43,7 @@ describe('pro-level economy', () => {
       const last = g.frames[g.frames.length - 1], min = g.duration / 60
       for (let i = 0; i < 10; i++) {
         const gpm = last.gold[i] / min
-        expect(gpm).toBeGreaterThan(165); expect(gpm).toBeLessThan(700) // a support on a stomped team can sit just under 180 // a carry of a stomping team (winner gold lead ~10k) can pass 640
+        expect(gpm).toBeGreaterThan(165); expect(gpm).toBeLessThan(740) // (plates add up to 160 gold each early) a support on a stomped team can sit just under 180 // a carry of a stomping team (winner gold lead ~10k) can pass 640
         let prev = 0
         for (const f of g.frames) {
           const finished = f.items[i].filter((id) => ITEMS[id].cost >= 1900).length

@@ -10,7 +10,7 @@ import { eccentricityOf } from './rookies'
 import { DEFAULT_SPELLS, pickAltSpells, spellText, type SpellPair } from './spells'
 import { metaFit, tierPower } from './meta'
 import { Rng } from './rng'
-import { RARE, TP, propensity, behaviourOf, type RareKind } from './rareCases'
+import { PLATE, RARE, TP, propensity, behaviourOf, type RareKind } from './rareCases'
 import { CONCEPT_FX, STYLE_FX, conceptOf, planFactor, type Concept, type Style, type TeamPlan } from './tactics'
 
 // ---------- public types ----------
@@ -53,7 +53,7 @@ export interface Frame {
   gold: number[]; level: number[]; kills: number[]; deaths: number[]; assists: number[]; cs: number[]; dmg: number[]
   teamGold: [number, number]; teamKills: [number, number]
   towers: [number, number]        // towers destroyed BY each side [blue, red]
-  dragons: [number, number]; barons: [number, number]; grubs: [number, number]; heralds: [number, number]
+  dragons: [number, number]; barons: [number, number]; grubs: [number, number]; heralds: [number, number]; plates?: [number, number]
   towerDown: { blue: number[]; red: number[] }  // per lane TOP/MID/BOT: towers lost by that side
   items: number[][]               // per player: item ids held (finished items + a component while saving up)
   campUp: number[]                // per CAMPS entry: game time (s) the camp is available again (<= t means up)
@@ -253,7 +253,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
   const dayForm: Record<Side, number> = { blue: Math.exp(dayRng.gauss() * TEMPO.dayK), red: Math.exp(dayRng.gauss() * TEMPO.dayK) }
 
   // --- state of the rare situations ---
-  let invadeChecked = false, invadeDone = false
+  let invadeChecked = false, invadeDone = false, scuttleChecked = false
   const revenge: { at: number; a: P; b: P; lane: Lane }[] = []
   const freezes: ({ start: number; said: boolean } | null)[] = [0, 1, 2].map(() => (rare.chance(RARE.freeze) ? { start: 240 + rare.next() * 480, said: false } : null))
 
@@ -264,8 +264,9 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
   const lanePush = [0, 0, 0] // + favors blue
   const cnt = {
     kills: { blue: 0, red: 0 }, towers: { blue: 0, red: 0 }, dragons: { blue: 0, red: 0 }, barons: { blue: 0, red: 0 },
-    grubs: { blue: 0, red: 0 }, heralds: { blue: 0, red: 0 },
+    grubs: { blue: 0, red: 0 }, heralds: { blue: 0, red: 0 }, plates: { blue: 0, red: 0 },
   }
+  const platesLeft: Record<Side, number[]> = { blue: LANES.map(() => PLATE.each), red: LANES.map(() => PLATE.each) }
   const dragonKinds = [...DRAGON_TYPES].sort(() => rng.next() - 0.5)
   const dragonLog: string[] = []
   let nextDragon = 300, grubsLeft = 3, heraldTaken = false, nextBaron = 1380, soulSide: Side | null = null
@@ -638,6 +639,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       const got = Math.min(n, grubsLeft)
       grubsLeft -= got; cnt.grubs[w] += got
       side$(w).forEach((p) => addGold(p, 20 * got))
+      lanePush[laneIdx('TOP')] = clamp(lanePush[laneIdx('TOP')] + (w === 'blue' ? 0.1 : -0.1) * got, -1, 1) // the grubs' buff opens the top lane for the team that took them
       push({ t: now, type: 'grubs', side: w, x: pos[0], y: pos[1], text: `${teamName(w)}, 공허 유충 ${got}마리 처치` })
     }
     if (stolen) push({ t: now, type: 'steal', side: w, x: pos[0], y: pos[1], big: true, text: `${teamName(w)}의 오브젝트 스틸!` })
@@ -821,6 +823,17 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       }
     }
     clearCamps(now)
+    if (!scuttleChecked && now >= 215) {
+      scuttleChecked = true
+      // rare: both junglers go for the first scuttle crab (the mids sometimes help) and it turns into a fight at the river
+      const jb = alive('blue', now).find((p) => p.role === 'JGL'), jr = alive('red', now).find((p) => p.role === 'JGL')
+      if (jb && jr && rare.chance(RARE.scuttle * clamp(1 + ((jb.aggression + jr.aggression) / 2 - 60) / 60, 0.4, 2))) {
+        const site = CAMPS[rare.chance(0.5) ? 12 : 13].pos, help = rare.chance(0.4)
+        const mids = (s: Side) => alive(s, now).filter((p) => p.role === 'MID')
+        push({ t: now, type: 'fight', side: jb.side, x: site[0], y: site[1], rare: 'scuttle', text: `🦀 ${nm(jb)} vs ${nm(jr)}, 스커틀 크랩을 두고 정글러끼리 부딪힌다` })
+        resolveFight([jb, ...(help ? mids('blue') : [])], [jr, ...(help ? mids('red') : [])], 'skirmish', sitePos(site[0], site[1]), now + 4)
+      }
+    }
     if (!invadeChecked && now >= 60) {
       invadeChecked = true
       // rare: a level-1 invade (aggressive teams with a good jungler); the fight happens at the enemy jungle entrance
@@ -852,6 +865,17 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       const { blue, red, adv } = laneAdv(l, now)
       const li = laneIdx(l)
       lanePush[li] = clamp(lanePush[li] * 0.93 + adv * 0.18 + rng.range(-0.04, 0.04), -1, 1)
+      if (now >= PLATE.from && now < PLATE.until) {
+        // a lane pushed into the enemy outer tower breaks its plates one at a time
+        for (const sd of ['blue', 'red'] as Side[]) {
+          const foe = other(sd), pushed = sd === 'blue' ? lanePush[li] : -lanePush[li]
+          if (pushed > 0.3 && towerDown[foe][li] === 0 && platesLeft[foe][li] > 0 && rng.chance(PLATE.rate * (pushed - 0.15) * 4)) {
+            platesLeft[foe][li]--; cnt.plates[sd]++
+            const mine = sd === 'blue' ? blue : red
+            if (mine[0]) addGold(mine[0], PLATE.gold)
+          }
+        }
+      }
       if (m < 16) {
         const drift = adv * 10
         blue.forEach((p) => (p.gold += drift)); red.forEach((p) => (p.gold -= drift))
@@ -923,7 +947,13 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       const roamer = mids.length && rare.chance(0.12) ? rare.pick(mids) : null
       const g = roamer ?? (gankers.length > 1 ? (() => { const gw = gankers.map((p) => 0.4 + comp[p.side].phase.early / 8 + comp[p.side].traits.pick / 12); let u = rng.next() * gw.reduce((a, b) => a + b, 0); for (let i = 0; i < gankers.length; i++) { u -= gw[i]; if (u <= 0) return gankers[i] } return gankers[0] })() : gankers[0])
       // prefer lanes the jungler's laner is winning or losing badly
-      const l = roamer ? (rare.chance(0.5) ? 'TOP' : 'BOT') : rng.pick(LANES)
+      // the jungler goes where a gank pays: a lane his laner is winning (kill pressure) or one that is losing badly (help), not a random lane
+      const l: Lane = roamer ? (rare.chance(0.5) ? 'TOP' : 'BOT') : (() => {
+        const lw = LANES.map((ln) => { const a = laneAdv(ln, now).adv * (g.side === 'blue' ? 1 : -1); return 0.6 + 2 * Math.max(0, a) + Math.max(0, -a) })
+        let u = rng.next() * lw.reduce((x, y) => x + y, 0)
+        for (let i = 0; i < LANES.length; i++) { u -= lw[i]; if (u <= 0) return LANES[i] }
+        return LANES[0]
+      })()
       const { blue, red } = laneAdv(l, now)
       const mine = (g.side === 'blue' ? blue : red), theirs = (g.side === 'blue' ? red : blue)
       if (!mine.length && l !== 'MID') return
@@ -1124,7 +1154,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       teamGold: [Math.round(teamGold('blue')), Math.round(teamGold('red'))],
       teamKills: [cnt.kills.blue, cnt.kills.red], towers: [cnt.towers.blue, cnt.towers.red],
       dragons: [cnt.dragons.blue, cnt.dragons.red], barons: [cnt.barons.blue, cnt.barons.red],
-      grubs: [cnt.grubs.blue, cnt.grubs.red], heralds: [cnt.heralds.blue, cnt.heralds.red],
+      grubs: [cnt.grubs.blue, cnt.grubs.red], heralds: [cnt.heralds.blue, cnt.heralds.red], plates: [cnt.plates.blue, cnt.plates.red],
       towerDown: { blue: [...towerDown.blue], red: [...towerDown.red] },
       items: parts.map((p) => [...p.items]), campUp: [...campUp], respawnAt: parts.map((p) => Math.round(p.respawnAt)),
     })

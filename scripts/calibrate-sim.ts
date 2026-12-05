@@ -13,7 +13,7 @@ for (const k of ['mean', 'p10', 'p25', 'p50', 'p75', 'p90'] as const) row(`lengt
 row('under 25 min', s.under25, r.under25); row('over 40 min', s.over40, r.over40)
 row('kills / game', s.kills, r.kills); row('kills / min', s.killsPerMin, r.killsPerMin)
 row('towers', s.towers, r.towers); row('dragons', s.dragons, r.dragons); row('barons', s.barons, r.barons)
-row('inhibitors', s.inhibitors, r.inhibitors); row('heralds', s.heralds, r.heralds); row('winner with fewer kills', s.winnerFewerKills, r.winnerFewerKills)
+row('plates / team (to 14:00)', s.plates, '3.6'); row('inhibitors', s.inhibitors, r.inhibitors); row('heralds', s.heralds, r.heralds); row('winner with fewer kills', s.winnerFewerKills, r.winnerFewerKills)
 row('first tower (min)', s.firstTower, '11-14'); row('first dragon (min)', s.firstDragon, '6-8'); row('first baron (min)', s.firstBaron, '~25'); row('games with a baron', s.baronGames, '-'); row('blue win rate', s.blueWin, realBlue)
 
 // the real relation between how big the winner's gold lead is and how long the game runs (draftPatterns.json, LCK 2025-26)

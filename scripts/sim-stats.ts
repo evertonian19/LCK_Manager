@@ -15,7 +15,7 @@ export function measure(n: number, seed0 = 9000) {
     const win = r.winner === 'blue' ? 0 : 1
     return {
       min: r.duration / 60, k: f.teamKills[0] + f.teamKills[1], t: f.towers[0] + f.towers[1], d: f.dragons[0] + f.dragons[1], b: f.barons[0] + f.barons[1],
-      h: f.heralds[0] + f.heralds[1], inh: r.events.filter((e) => e.type === 'inhib').length, fewer: f.teamKills[win] < f.teamKills[1 - win], blueWin: win === 0,
+      h: f.heralds[0] + f.heralds[1], pl: ((f.plates?.[0] ?? 0) + (f.plates?.[1] ?? 0)) / 2, inh: r.events.filter((e) => e.type === 'inhib').length, fewer: f.teamKills[win] < f.teamKills[1 - win], blueWin: win === 0,
       lead: (f.teamGold[win] - f.teamGold[1 - win]) / 1000, killShare: f.teamKills[win] / Math.max(1, f.teamKills[0] + f.teamKills[1]),
       ft: first(r.events, 'tower'), fd: first(r.events, 'dragon'), fb: first(r.events, 'baron'),
     }
@@ -30,7 +30,7 @@ export function measure(n: number, seed0 = 9000) {
     games: n, minutes: { mean: mean(m), p10: q(m, 0.1), p25: q(m, 0.25), p50: q(m, 0.5), p75: q(m, 0.75), p90: q(m, 0.9) },
     under25: m.filter((x) => x < 25).length / n, over40: m.filter((x) => x > 40).length / n,
     kills: mean(g.map((x) => x.k)), killsPerMin: mean(g.map((x) => x.k / x.min)), towers: mean(g.map((x) => x.t)), dragons: mean(g.map((x) => x.d)), barons: mean(g.map((x) => x.b)),
-    inhibitors: mean(g.map((x) => x.inh)), heralds: mean(g.map((x) => x.h)), winnerFewerKills: g.filter((x) => x.fewer).length / n, blueWin: g.filter((x) => x.blueWin).length / n,
+    plates: mean(g.map((x) => x.pl)), inhibitors: mean(g.map((x) => x.inh)), heralds: mean(g.map((x) => x.h)), winnerFewerKills: g.filter((x) => x.fewer).length / n, blueWin: g.filter((x) => x.blueWin).length / n,
     firstTower: mean(opt('ft')), firstDragon: mean(opt('fd')), firstBaron: mean(opt('fb')), baronGames: opt('fb').length / n,
   }
 }

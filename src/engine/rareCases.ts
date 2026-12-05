@@ -20,6 +20,7 @@ export const RARE = {
   catchP: 0.8, // a split pusher is caught on the side lane
   counterJg: 0.35, // counter-jungle while the enemy jungler is dead or far away
   invade: 0.02, // level-1 invade
+  scuttle: 0.14, // both junglers contest the first scuttle crab (before the aggression scale)
   outplay: 0.08, // a player of the losing side outplays the fight (mechanics >= 85)
   lastStand: 0.3, // defenders turn a failed nexus attempt into a counter-push
   rematch: 0.25, // a solo-killed hot-head goes back for revenge
@@ -28,11 +29,11 @@ export const RARE = {
 
 export type RareKind =
   | 'awake' | 'slump' | 'tilt' | 'clutch' | 'choke' | 'smite' | 'throw' | 'dive' | 'vision' | 'catch' | 'counterjg' | 'invade' | 'outplay' | 'laststand' | 'revenge' | 'freeze' | 'tp'
-  | 'firstblood' | 'multikill' | 'shutdown' | 'roam'
+  | 'firstblood' | 'multikill' | 'shutdown' | 'roam' | 'scuttle'
 export const RARE_LABEL: Record<RareKind, { icon: string; name: string }> = {
   awake: { icon: '🔥', name: '시그니처 각성' }, slump: { icon: '🥶', name: '컨디션 난조' }, tilt: { icon: '💢', name: '멘탈 흔들림' }, clutch: { icon: '🧊', name: '클러치' },
   choke: { icon: '😰', name: '긴장' }, smite: { icon: '🎯', name: '강타 싸움' }, throw: { icon: '🐍', name: '바론 스로우' }, dive: { icon: '🔄', name: '다이브 역관광' },
-  vision: { icon: '👁', name: '시야 픽' }, catch: { icon: '🪤', name: '사이드 잘림' }, counterjg: { icon: '🦊', name: '카정' }, invade: { icon: '⚔️', name: '레벨1 인베이드' },
+  vision: { icon: '👁', name: '시야 픽' }, catch: { icon: '🪤', name: '사이드 잘림' }, counterjg: { icon: '🦊', name: '카정' }, scuttle: { icon: '🦀', name: '스커틀 싸움' }, invade: { icon: '⚔️', name: '레벨1 인베이드' },
   outplay: { icon: '✨', name: '슈퍼플레이' }, laststand: { icon: '🛡', name: '넥서스 앞 역전' }, revenge: { icon: '😤', name: '복수전' }, freeze: { icon: '🧊', name: '웨이브 관리' },
   tp: { icon: '🌀', name: '텔레포트 합류' }, firstblood: { icon: '🩸', name: '퍼스트 블러드' }, multikill: { icon: '💥', name: '멀티킬' }, shutdown: { icon: '💰', name: '셧다운' }, roam: { icon: '🏃', name: '미드 로밍' },
 }
@@ -76,3 +77,6 @@ export const TP = {
   joinP: 0.5, // chance that a ready Teleport user who cannot walk to a group fight in time teleports in
   backP: 0.85, // chance that a ready top or mid laner teleports back to lane after recalling instead of walking
 }
+
+/** Turret plates (gone at 14:00): a lane pushed into the enemy outer tower takes them one by one; the laner who breaks one gets the gold. */
+export const PLATE = { each: 5, gold: 160, until: 840, from: 180, rate: 0.02 }
