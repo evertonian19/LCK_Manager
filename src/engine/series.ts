@@ -2,7 +2,7 @@ import { INTL_PLAYERS, PLAYERS, TEAM_BY_ID } from '../data'
 import { aiChoose } from '../ai/draftAI'
 import { chooseTactics } from '../ai/tacticsAI'
 import type { Style } from './tactics'
-import { applyAction, currentStep, firstOf, isDone, lockAfterGame, finalPlayers, newDraft, type DraftState } from './draft'
+import { applyAction, carryOver, currentStep, firstOf, isDone, lockAfterGame, finalPlayers, newDraft, type DraftState } from './draft'
 import { aiSideChoice, firstGameSides, sidesAfterLoss } from './sides'
 import { applyGame, readinessMap, type CondMap } from './condition'
 import { coachEdge } from './coach'
@@ -57,9 +57,9 @@ export function setupFromDraft(blueId: string, redId: string, d: DraftState, pat
 }
 
 /** Fully automatic game (both drafts by AI). Used for matches the user does not play. */
-export function simulateAutoGame(blueId: string, redId: string, locked: string[], patch: Patch, seed: number, condition?: Record<string, number>, first: Side = 'blue') {
+export function simulateAutoGame(blueId: string, redId: string, locked: string[], patch: Patch, seed: number, condition?: Record<string, number>, first: Side = 'blue', prev?: DraftState['prev']) {
   const rng = new Rng(seed)
-  let d = newDraft(locked, first)
+  let d = newDraft(locked, first, prev)
   while (!isDone(d)) d = aiDraftStep(d, blueId, redId, patch, rng)
   const result = simulateMatch(setupFromDraft(blueId, redId, d, patch, seed, { condition }))
   return { result, draft: d, summary: summarize(result, d) }
@@ -74,15 +74,17 @@ export function simulateAutoSeries(a: string, b: string, bestOf: 1 | 3 | 5, patc
   const need = Math.ceil(bestOf / 2), wins: Record<string, number> = { [a]: 0, [b]: 0 }
   const games: GameSummary[] = []
   let locked: string[] = []
+  let prev: DraftState['prev']
   let sides = firstGameSides(a, b, new Rng(seed))
   let map = cond
   for (let g = 0; wins[a] < need && wins[b] < need; g++) {
     const { blue, red } = sides
-    const { summary } = simulateAutoGame(blue, red, locked, patch, seed * 31 + g + 1, map && readinessMap(map, [blue, red]), sides.first)
+    const { summary } = simulateAutoGame(blue, red, locked, patch, seed * 31 + g + 1, map && readinessMap(map, [blue, red]), sides.first, prev)
     if (map) map = applyGame(map, summary.parts, summary.winnerSide, summary.duration / 60)
     games.push(summary)
     wins[summary.winner]++
     locked = lockAfterGame(locked, summary.picks.blue, summary.picks.red)
+    prev = carryOver(summary)
     const loser = summary.winner === a ? b : a
     sides = sidesAfterLoss(loser, summary.winner, aiSideChoice(new Rng(seed * 97 + g + 3)))
   }

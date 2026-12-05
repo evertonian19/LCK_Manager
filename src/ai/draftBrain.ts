@@ -2,6 +2,7 @@
 // Numbers come from real pro games (scripts/data/draft-stats.ts -> src/data/draftStats.json).
 import { CHAMP_BY_ID } from '../data'
 import stats from '../data/draftStats.json'
+import responseJson from '../data/draftResponse.json'
 import type { Pos } from '../types'
 
 interface ChampStat { pres: number; ban: number; ban1: number; wr: number; slot: number; games: number; roles: Record<string, number> }
@@ -215,4 +216,52 @@ export function banSlotPrior(slot: number): { coverage: number; list: { c: strin
 export function pickSlotPrior(slot: number): { coverage: number; list: { c: string; share: number }[] } {
   const list = PT.slotChamp.pick[slot] ?? []
   return { coverage: list.reduce((a, x) => a + x.share, 0), list }
+}
+
+// ---- how teams answer each other (src/data/draftResponse.json, scripts/data/draft-response.ts: 17k major-league and international games 2022-26) ----
+const RS = responseJson as unknown as {
+  banResponse: Record<string, [string, number][]>; protectBan: Record<string, [string, number][]>
+  targetBan: { edges: number[] } & Record<string, number[]>
+  blindCounter: Record<string, { blind: number; wb: number; wl: number }>
+  series: Record<'win' | 'loss', { banRepeat: number; pickRepeat: number }>
+  check: { respBan: number; protectBan: number; targetBan: number }
+}
+/** Real hit rates the AI is compared with (scripts/draft-report.ts). */
+export const RESPONSE_CHECK = RS.check
+/** Share of its previous game's bans a team repeats in the next game of a series, after a win / a loss. */
+export const SERIES_BAN_REPEAT = { win: RS.series.win.banRepeat, loss: RS.series.loss.banRepeat }
+
+const liftOf = (table: Record<string, [string, number][]>, shown: string[], c: string) => {
+  let best = 1
+  for (const x of shown) for (const [y, l] of table[x] ?? []) if (y === c && l > best) best = l
+  return best
+}
+/** How much more often than usual real teams ban `c` in the second rotation after the enemy showed these picks (1 = no measured link, up to ~4). */
+export const banResponseLift = (enemyPicks: string[], c: string) => liftOf(RS.banResponse, enemyPicks, c)
+/** The same for the team's own picks: it bans what counters what it holds (1 = no measured link). */
+export const protectLift = (ownPicks: string[], c: string) => liftOf(RS.protectBan, ownPicks, c)
+/** Chance that a champion is banned when it is this share of an enemy player's games (measured per role; 0 below a 5% share). */
+export function targetBanRate(role: Pos | undefined, share: number): number {
+  const row = (role && RS.targetBan[role]) || RS.targetBan.all
+  let b = -1
+  RS.targetBan.edges.forEach((e, i) => { if (share >= e) b = i })
+  return b < 0 ? 0 : row[b]
+}
+/**
+ * Share of a player's games a champion would make up, from where it ranks in his pool: pros live on a few champions (the top three are 10%+ each).
+ * Mastery values alone say little about this (a pool of 30 champions at 65+ would all look like favourites).
+ */
+export const RANK_SHARE = [0.24, 0.16, 0.12, 0.09, 0.07, 0.05, 0.04, 0.03]
+export function poolShare(pool: Record<string, number>, champ: string): number {
+  const m = pool[champ]
+  if (!(m > 0)) return 0
+  let rank = 0
+  for (const v of Object.values(pool)) if (v > m) rank++
+  return RANK_SHARE[rank] ?? 0.01
+}
+/** Positive when real teams take this champion blind (early slots) rather than as a late answer; used with the pick slot. */
+export function blindFit(c: string, slot: number): number {
+  const b = RS.blindCounter[c]
+  if (!b) return 0
+  return slot <= 3 ? b.blind - 0.5 + (b.wb - 0.5) : slot >= 8 ? 0.5 - b.blind + (b.wl - 0.5) : 0
 }

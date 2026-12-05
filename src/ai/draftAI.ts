@@ -1,7 +1,7 @@
 import { CHAMPIONS, CHAMP_BY_ID } from '../data'
 import { analyzeComp, typeMatchup } from '../engine/compAnalysis'
 import { currentStep, firstOf, slotPlayers, unavailable, type DraftState, type StepKind } from '../engine/draft'
-import { banRate, banRoleP, banSlotPrior, duoShare, pickSlotPrior, pickSlotShare, compNeeds, compZ, denyP, draftPlan, earlyShare, flex, lanePool, laneEdge, presence, roleProb, nextRoleProb, synergy, teamBan, teamFirst, teamLift, teamPick } from './draftBrain'
+import { banRate, banResponseLift, banRoleP, banSlotPrior, blindFit, duoShare, poolShare, protectLift, SERIES_BAN_REPEAT, targetBanRate, pickSlotPrior, pickSlotShare, compNeeds, compZ, denyP, draftPlan, earlyShare, flex, lanePool, laneEdge, presence, roleProb, nextRoleProb, synergy, teamBan, teamFirst, teamLift, teamPick } from './draftBrain'
 import { TIER_SCORE, metaFit, tierOf } from '../engine/meta'
 import type { Rng } from '../engine/rng'
 import type { Patch, Player, Pos, Side } from '../types'
@@ -11,6 +11,7 @@ type Roster = Player[]
 const ROLE_BONUS = 6, ARCH_K = 0.7, BAN_ROLE_K = 1.5
 const PICK_PRIOR = 0.8 // share of the measured slot coverage drawn directly for picks (the rest is the AI's own scoring)
 const PRIOR_SHARE = 1 // how much of the measured slot coverage is drawn directly (1 = all of it)
+const RESP_K = 0.5, PROTECT_K = 0.4, TARGET_K = 3, SERIES_DRAW = 0.7, BLIND_K = 1.6 // measured response / protect / target / series carry-over / blind-vs-counter terms (calibrated in scripts/draft-report.ts)
 const PICK_SLOT_K = 1.2, DUO_K = 230, OPEN_NOISE = 3 // priors per slot and duo pairs from real drafts; the opening pick is a wider draw (68 different B1 champions in real drafts)
 
 const fit = (champId: string, p: Player) => {
@@ -78,6 +79,10 @@ export function banChoice({ d, side, patch, rng, mine, theirs }: Omit<AiCtx, 'ki
     const tot = open.reduce((a, x) => a + x.share, 0)
     if (tot > 0) { let r = rng.next() * tot; for (const x of open) { r -= x.share; if (r <= 0) return x.c } }
   }
+  const prevBans = new Set(d.prev?.[myTeam]?.bans ?? []), prevLost = !!d.prev?.[myTeam]?.lost
+  // series: real teams repeat 40-45% of their previous game's bans (a little more after a win); the meta alone explains less than half of it
+  const again = pool.filter((c) => prevBans.has(c.id))
+  if (again.length && rng.chance(SERIES_DRAW * (prevLost ? SERIES_BAN_REPEAT.loss : SERIES_BAN_REPEAT.win) / 0.43)) return again[rng.int(0, again.length - 1)].id
   const scored = pool.map((c) => {
     // how well the enemy's open players can use it (only roles it can actually be played in)
     const usable = theirOpen.filter((p) => canPlay(c.id, p))
@@ -92,7 +97,7 @@ export function banChoice({ d, side, patch, rng, mine, theirs }: Omit<AiCtx, 'ki
     if (!late) {
       s += teamBan(myTeam, c.id) * 3.5 // habits: the bans this team keeps reaching for
       s += teamPick(theirTeam, c.id) * 2.5 * W[0] // and what the opponent likes to play
-      s += (theirSig.get(c.id) ?? 0) * 3 * W[0] // the enemy's signature picks
+      s += (theirSig.get(c.id) ?? 0) * 1.2 * W[0] // the enemy's signature picks (the measured ban rate by pool rank below does most of this)
       s += flex(c.id) * 1.4 * W[2] // flex picks hide the enemy's lanes
       for (const m of mySig) if (m.id !== c.id) s += Math.max(0, laneEdge(c.id, m.id, m.role)) * 8 * W[3] // answers to our own signature picks
     }
@@ -100,6 +105,13 @@ export function banChoice({ d, side, patch, rng, mine, theirs }: Omit<AiCtx, 'ki
       // ban the answer to our laners and the partner that completes their duos (they have Xayah -> Rakan)
       myWho.forEach((p, i) => { if (theirOpen.some((q) => q.role === p.role)) s += Math.max(0, laneEdge(c.id, myPicks[i], p.role)) * 10 })
       for (const e of theirPicks) s += Math.max(0, synergy(c.id, e)) * 20
+    }
+    // measured: after the enemy showed X teams ban Y (answers and partners), and they ban the counters of what they hold themselves
+    if (late) s += RESP_K * Math.log(banResponseLift(theirPicks, c.id)) + PROTECT_K * Math.log(protectLift(myPicks, c.id))
+    // measured: the more of an enemy player's games a champion makes up, the more often it is banned (per role); mastery stands in for the player's share
+    for (const p of theirOpen) {
+      if (!canPlay(c.id, p) || !(p.pool[c.id] > 0)) continue
+      s += TARGET_K * targetBanRate(p.role, poolShare(p.pool, c.id)) * W[0]
     }
     if (late && theirComp) {
       const withC = analyzeComp([...theirPicks, c.id])
@@ -158,7 +170,8 @@ export function pickWithRole({ d, side, patch, rng, mine, theirs }: Omit<AiCtx, 
       myPicks.reduce((a, m) => a + synergy(c.id, m), 0) * 10 +
       (compNeeds([...myPicks, c.id]) - needsBase) +
       (opp ? typeMatchup(comp.type, opp.type) * 14 : 0) +
-      presence(c.id) * 1.5 + (idx <= 1 ? flex(c.id) * 0.9 + presence(c.id) * 0.8 : 0) +
+      presence(c.id) * 1.5 + (idx <= 1 ? flex(c.id) * 0.9 + presence(c.id) * 0.8 : 0) + BLIND_K * blindFit(c.id, slot) + // measured: blind picks early, answers late
+
       (idx <= 2 && TIER_SCORE[tierOf(patch, c.id)] >= 3 ? Math.max(0, ...theirOpen.map((q) => fit(c.id, q))) * 0.9 : 0) + // deny
       // priority picks: the champions pros take in the first three pick slots (share measured per champion)
       (slot <= 2 ? (earlyShare(c.id) - 0.3) * 2.5 * Math.min(1, presence(c.id) / 0.3) : 0) +

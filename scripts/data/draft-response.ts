@@ -144,7 +144,24 @@ async function main() {
   }
   const series = Object.fromEntries(Object.entries(sr).map(([k, v]) => [k, { n: v.n, banRepeat: r3(v.ban / Math.max(1, v.n)), pickRepeat: r3(v.pick / Math.max(1, v.n)) }]))
 
-  const out = { source: `Leaguepedia PicksAndBansS7 + ScoreboardGames + ScoreboardPlayers, major leagues and internationals 2022-26`, games: corpus.length, banResponse, protectBan, targetBan, blindCounter, flex, compOutcome, series }
+  // ---- check targets for the AI (scripts/draft-report.ts compares the AI's drafts with these) ----
+  const hit = { resp: [0, 0], protect: [0, 0], target: [0, 0] }
+  for (const g of corpus) for (const [ti, t] of g.teams.entries()) {
+    const enemy = g.teams[1 - ti], shown = enemy.picks.filter((p) => p.slot <= 5).map((p) => p.c), own = t.picks.filter((p) => p.slot <= 5).map((p) => p.c)
+    for (const b of t.bans) {
+      if (b.slot >= 6) {
+        hit.resp[0]++; if (shown.some((x) => banResponse[x]?.some(([y]) => y === b.c))) hit.resp[1]++
+        hit.protect[0]++; if (own.some((x) => protectBan[x]?.some(([y]) => y === b.c))) hit.protect[1]++
+      }
+      hit.target[0]++
+      const sig = ROLES.some((r) => { const who = enemy.players[r], m = who ? pool.get(`${r}|${who}`) : undefined; if (!m) return false; const tot = [...m.values()].reduce((x, y) => x + y, 0); return tot >= 12 && (m.get(b.c) ?? 0) >= 3 && (m.get(b.c) ?? 0) / tot >= 0.1 })
+      if (sig) hit.target[1]++
+    }
+  }
+  const check = { respBan: r3(hit.resp[1] / hit.resp[0]), protectBan: r3(hit.protect[1] / hit.protect[0]), targetBan: r3(hit.target[1] / hit.target[0]) }
+  console.log('check targets', JSON.stringify(check))
+
+  const out = { source: `Leaguepedia PicksAndBansS7 + ScoreboardGames + ScoreboardPlayers, major leagues and internationals 2022-26`, games: corpus.length, banResponse, protectBan, targetBan, blindCounter, flex, compOutcome, series, check }
   writeFileSync('src/data/draftResponse.json', JSON.stringify(out))
   console.log('banResponse', Object.keys(banResponse).length, 'protectBan', Object.keys(protectBan).length, 'targetBan', JSON.stringify(targetBan.all), 'blindCounter', Object.keys(blindCounter).length)
   console.log('flex', JSON.stringify(flex)); console.log('series', JSON.stringify(series)); console.log('compOutcome', JSON.stringify(compOutcome))

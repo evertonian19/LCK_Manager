@@ -35,11 +35,19 @@ export interface DraftState {
   assign?: Partial<Record<Side, string[]>>
   /** The 15 s swap window after the last pick is over (assign is final). */
   final?: boolean
+  /** What each team (by team id) banned in the previous game of the series and whether it lost: real teams repeat about 40-45% of their bans. */
+  prev?: Record<string, { bans: string[]; lost: boolean }>
 }
 
-export const newDraft = (locked: string[] = [], first: Side = 'blue'): DraftState => ({
+export const newDraft = (locked: string[] = [], first: Side = 'blue', prev?: DraftState['prev']): DraftState => ({
   first, step: 0, bans: { blue: [], red: [] }, picks: { blue: [], red: [] }, locked: [...locked],
-  skips: { blue: 0, red: 0 }, autoFilled: { blue: [], red: [] },
+  skips: { blue: 0, red: 0 }, autoFilled: { blue: [], red: [] }, ...(prev ? { prev } : {}),
+})
+
+/** The carry-over a finished game leaves for the next draft of the series. */
+export const carryOver = (g: { blueTeam: string; redTeam: string; bans: { blue: string[]; red: string[] }; winner: string }): NonNullable<DraftState['prev']> => ({
+  [g.blueTeam]: { bans: [...g.bans.blue], lost: g.winner !== g.blueTeam },
+  [g.redTeam]: { bans: [...g.bans.red], lost: g.winner !== g.redTeam },
 })
 
 export const isDone = (d: DraftState) => d.step >= DRAFT_ORDER.length
@@ -59,7 +67,7 @@ export function applyAction(d: DraftState, champId: string): DraftState {
   if (!step) throw new Error('draft finished')
   if (!canSelect(d, champId)) throw new Error(`illegal champion: ${champId}`)
   const next: DraftState = {
-    first: d.first, step: d.step + 1, locked: d.locked, skips: { ...d.skips }, autoFilled: d.autoFilled, assign: d.assign,
+    first: d.first, step: d.step + 1, locked: d.locked, skips: { ...d.skips }, autoFilled: d.autoFilled, assign: d.assign, prev: d.prev,
     bans: { blue: [...d.bans.blue], red: [...d.bans.red] },
     picks: { blue: [...d.picks.blue], red: [...d.picks.red] },
   }
@@ -72,7 +80,7 @@ export function skipAction(d: DraftState): DraftState {
   const step = currentStep(d)
   if (!step) throw new Error('draft finished')
   const next: DraftState = {
-    first: d.first, step: d.step + 1, locked: d.locked, skips: { ...d.skips }, autoFilled: d.autoFilled, assign: d.assign,
+    first: d.first, step: d.step + 1, locked: d.locked, skips: { ...d.skips }, autoFilled: d.autoFilled, assign: d.assign, prev: d.prev,
     bans: { blue: [...d.bans.blue], red: [...d.bans.red] },
     picks: { blue: [...d.picks.blue], red: [...d.picks.red] },
   }

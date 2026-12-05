@@ -3,7 +3,7 @@ import { persist } from 'zustand/middleware'
 import { ACADEMY, PATCHES, PLAYERS, TEAMS } from '../data'
 import { loserOf, seriesScore, type Series } from '../engine/league'
 import { allSeries, isStove, lckChampion, newYear, playableToday, recordSeries, settle, worldsChampion, type EventId, type YearState } from '../engine/calendar'
-import { lockAfterGame, newDraft, type DraftState } from '../engine/draft'
+import { carryOver, lockAfterGame, newDraft, type DraftState } from '../engine/draft'
 import { generatePatch } from '../engine/meta'
 import type { MatchResult } from '../engine/matchSim'
 import { Rng, newSeed } from '../engine/rng'
@@ -220,7 +220,7 @@ export const useGame = create<State>()(
           const sides = sidesAfterLoss(loser, other, aiSideChoice(new Rng(live.gameSeed * 53 + games.length)))
           set({
             result: null, screen: 'locker', condition: played,
-            live: { ...live, games, locked, blue: sides.blue, red: sides.red, draft: newDraft(locked, sides.first), gameSeed: newSeed(), focus: undefined, tactics: undefined, concept: undefined, sideChoiceBy: mineLost ? loser : undefined },
+            live: { ...live, games, locked, blue: sides.blue, red: sides.red, draft: newDraft(locked, sides.first, carryOver(g)), gameSeed: newSeed(), focus: undefined, tactics: undefined, concept: undefined, sideChoiceBy: mineLost ? loser : undefined },
           })
           return
         }
@@ -238,7 +238,7 @@ export const useGame = create<State>()(
         if (!live?.sideChoiceBy) return st
         const loser = live.sideChoiceBy, other = loser === live.blue ? live.red : live.blue
         const sides = sidesAfterLoss(loser, other, c)
-        return { screen: 'draft', live: { ...live, blue: sides.blue, red: sides.red, draft: newDraft(live.locked, sides.first), sideChoiceBy: undefined } }
+        return { screen: 'draft', live: { ...live, blue: sides.blue, red: sides.red, draft: newDraft(live.locked, sides.first, live.draft.prev), sideChoiceBy: undefined } }
       }),
 
       simulateRest: () => {

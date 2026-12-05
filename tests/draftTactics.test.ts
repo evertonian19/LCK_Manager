@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import { PATCHES } from '../src/data'
 import { aiChoose } from '../src/ai/draftAI'
-import { draftPlan, roleProb, teamLift, teamPick } from '../src/ai/draftBrain'
-import { DRAFT_ORDER, applyAction, isDone, newDraft, type DraftState } from '../src/engine/draft'
+import { RESPONSE_CHECK, SERIES_BAN_REPEAT, banResponseLift, blindFit, draftPlan, poolShare, protectLift, roleProb, teamLift, teamPick } from '../src/ai/draftBrain'
+import { DRAFT_ORDER, applyAction, carryOver, isDone, newDraft, type DraftState } from '../src/engine/draft'
+import responses from '../src/data/draftResponse.json'
 import { typeMatchup } from '../src/engine/compAnalysis'
 import { Rng } from '../src/engine/rng'
 import type { Side } from '../src/types'
@@ -103,5 +104,41 @@ describe('series drafts follow the measured tables', () => {
   it('real duo pairs appear in AI drafts at a similar rate (within 6 points of the real 12.8%)', () => {
     expect(Math.abs(r.duo - r.realDuo)).toBeLessThan(0.06)
     expect(r.duo).toBeGreaterThan(0.06)
+  })
+}, 240000)
+
+describe('teams answer each other the way the 2022-26 drafts show', () => {
+  const r = seriesStats(100)
+  it('looks up measured responses and falls back to no link', () => {
+    const table = (responses as unknown as { banResponse: Record<string, [string, number][]> }).banResponse
+    const [x, rows] = Object.entries(table)[0], [y, lift] = rows[0]
+    expect(banResponseLift([x], y)).toBe(lift)
+    expect(banResponseLift([x], y)).toBeGreaterThan(1.4)
+    expect(banResponseLift(['NoSuchChampion'], y)).toBe(1)
+    expect(protectLift([], y)).toBe(1)
+  })
+  it('second-rotation answer bans and protect bans happen at about the real rate', () => {
+    expect(Math.abs(r.link.resp[1] / r.link.resp[0] - RESPONSE_CHECK.respBan)).toBeLessThan(0.1)
+    expect(Math.abs(r.link.protect[1] / r.link.protect[0] - RESPONSE_CHECK.protectBan)).toBeLessThan(0.1)
+  })
+  it('pool shares follow the pool rank and are zero for champions a player never plays', () => {
+    const pool = { A: 90, B: 80, C: 70, D: 60 }
+    expect(poolShare(pool, 'A')).toBeGreaterThan(poolShare(pool, 'B'))
+    expect(poolShare(pool, 'C')).toBeGreaterThanOrEqual(0.1)
+    expect(poolShare(pool, 'D')).toBeLessThan(0.1)
+    expect(poolShare(pool, 'Z')).toBe(0)
+  })
+  it('blind picks fit the early slots and answers the late ones', () => {
+    const blind = Object.entries((responses as unknown as { blindCounter: Record<string, { blind: number }> }).blindCounter).sort((a, b) => b[1].blind - a[1].blind)
+    expect(blindFit(blind[0][0], 0)).toBeGreaterThan(blindFit(blind[0][0], 9))
+    expect(blindFit(blind[blind.length - 1][0], 9)).toBeGreaterThan(blindFit(blind[blind.length - 1][0], 0))
+  })
+  it('a series carries the previous bans over: real teams repeat about 43%, the AI lands within 10 points', () => {
+    expect(Math.abs(r.banRepeat - (SERIES_BAN_REPEAT.win + SERIES_BAN_REPEAT.loss) / 2)).toBeLessThan(0.1)
+    const prev = carryOver({ blueTeam: 'T1', redTeam: 'GEN', bans: { blue: ['Ahri'], red: ['Vi'] }, winner: 'T1' })
+    expect(prev.T1).toEqual({ bans: ['Ahri'], lost: false }); expect(prev.GEN.lost).toBe(true)
+    let d = newDraft([], 'blue', prev)
+    d = applyAction(d, 'Aatrox')
+    expect(d.prev).toEqual(prev) // survives every draft action
   })
 }, 240000)
