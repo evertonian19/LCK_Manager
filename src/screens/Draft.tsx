@@ -10,6 +10,7 @@ import { readinessMap } from '../engine/condition'
 import { simulateMatch } from '../engine/matchSim'
 import { TIER_SCORE, tierOf } from '../engine/meta'
 import { coachOf } from '../engine/coach'
+import { pickStatLines } from '../engine/pickStats'
 import { RoleIcon } from '../components/RoleIcon'
 import { Rng } from '../engine/rng'
 import { aiDraftStep, rosterOf, setupFromDraft } from '../engine/series'
@@ -122,6 +123,7 @@ function PickTiles({ side, d, fx, active, preview, roster, canSwap, hideOff, swa
             {just && <span className="ring" />}
             <span className="tag">{side === 'blue' ? 'B' : 'R'}{i + 1}</span>
             {canSwap && id && <button className="swap-btn" title={swapFrom === null ? '챔피언 교체' : swapFrom === pi ? '취소' : '여기와 교체'} aria-label="챔피언 교체" onClick={() => onSwap(pi)}>⇄</button>}
+            {id && player && (() => { const st = pickStatLines(player, id); return <div className="bc-stat" key={id}><span>{st.season}</span><span>{st.rates}</span></div> })()}
             <b className="name">{(player?.ign ?? '').toUpperCase()}</b>
             {player && <RoleIcon role={player.role} />}
             {offRole && !hideOff && <span className="off-role" title="이 라인에서 거의 쓰이지 않는 챔피언입니다">⚠</span>}

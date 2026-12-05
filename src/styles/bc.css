@@ -46,8 +46,20 @@
 .bc-tile .swap-btn { position: absolute; z-index: 3; top: 4px; right: 4px; width: 20px; height: 20px; display: grid; place-items: center; font-size: 12px; color: #f0e6d2; border-radius: 4px; border: 0; background: rgba(1, 10, 19, 0.7); cursor: pointer; }
 .bc-tile .swap-btn:hover { background: rgba(200, 170, 110, 0.4); }
 .bc-tile.preview .art { opacity: 0.6; filter: saturate(0.6); }
-.bc-tile.active { animation: bcActive 1.3s ease-in-out infinite; z-index: 1; }
-@keyframes bcActive { 0%, 100% { box-shadow: inset 0 0 0 2px rgba(240, 230, 210, 0.45); } 50% { box-shadow: inset 0 0 0 3px #fff, 0 0 22px rgba(240, 230, 210, 0.5); } }
+/* the side that is picking: a soft blue / red gradient and glow pulses on its current slot */
+.bc-tile.active { z-index: 1; animation: bcGlowBlue 1.7s ease-in-out infinite; }
+.bc-tile.red.active { animation-name: bcGlowRed; }
+.bc-tile.active:not(.just)::before { content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: linear-gradient(180deg, rgba(60, 160, 255, 0.55), rgba(60, 160, 255, 0.05) 70%); animation: bcFade 1.7s ease-in-out infinite; }
+.bc-tile.red.active:not(.just)::before { background: linear-gradient(180deg, rgba(255, 80, 95, 0.55), rgba(255, 80, 95, 0.05) 70%); }
+@keyframes bcGlowBlue { 0%, 100% { box-shadow: inset 0 0 0 2px rgba(95, 184, 255, 0.35), 0 0 6px rgba(60, 160, 255, 0.15); } 50% { box-shadow: inset 0 0 0 3px rgba(95, 184, 255, 0.95), 0 0 24px rgba(60, 160, 255, 0.55); } }
+@keyframes bcGlowRed { 0%, 100% { box-shadow: inset 0 0 0 2px rgba(255, 107, 115, 0.35), 0 0 6px rgba(255, 80, 95, 0.15); } 50% { box-shadow: inset 0 0 0 3px rgba(255, 107, 115, 0.95), 0 0 24px rgba(255, 80, 95, 0.55); } }
+@keyframes bcFade { 0%, 100% { opacity: 0.25; } 50% { opacity: 0.9; } }
+@media (prefers-reduced-motion: reduce) { .bc-tile.active, .bc-tile.active::before { animation: none !important; } }
+/* the locked pick: the lane player's season record on the champion and its pro pick / ban rate */
+.bc-stat { position: absolute; z-index: 2; left: 6px; right: 6px; bottom: calc(clamp(11px, 1vw, 15px) + 14px); display: flex; flex-direction: column; gap: 1px; font-size: clamp(9px, 0.78vw, 12px); line-height: 1.25; color: #e9e2cf; text-shadow: 0 1px 4px #000, 0 0 8px #000; animation: bcStatIn 0.6s ease-out both; pointer-events: none; }
+.bc-stat span:last-child { color: #a9c8e8; }
+.bc-tile.red .bc-stat span:last-child { color: #f0b3b8; }
+@keyframes bcStatIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .bc-tile.swap-from { box-shadow: inset 0 0 0 3px #0ac8b9; }
 .bc-tile.swapped { animation: swapFlip 0.6s ease; }
 /* the "촹~" moment: art revealed by a travelling gradient mask + light sweep + bloom */
