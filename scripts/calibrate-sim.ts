@@ -22,3 +22,18 @@ const L = (patterns as unknown as { length: { over45: number; winnerLead: number
 row('over 45 min', s.over45, L.over45); row('winner gold lead (k)', s.winnerLead, L.winnerLead); row('corr(lead/min, length)', s.lengthVsLead, L.lengthVsLead)
 console.log('winner lead bucket     share sim/real   minutes sim/real')
 s.byLead.forEach((b, i) => console.log(`${String(b.from).padStart(4)}..${String(b.to).padEnd(3)}k`.padEnd(22), `${b.share.toFixed(2)}/${L.byLead[i].share.toFixed(2)}`.padEnd(15), `${b.minutes.toFixed(1)}/${L.byLead[i].minutes.toFixed(1)}`))
+
+// comp style effects: each style's team result against the league mean, simulated vs. 17k real games (draftResponse.json compOutcome; ratios, so the sim's overall offsets do not hide the style effect)
+import resp from '../src/data/draftResponse.json'
+import { measureByType } from './sim-stats'
+if (process.argv.includes('--comp') || n >= 400) {
+  const real = (resp as unknown as { compOutcome: Record<string, { n: number; win: number; min: number; kpm: number; towers: number; dragons: number; barons: number }> }).compOutcome
+  const sim = measureByType(Math.max(300, n))
+  const avg = (o: Record<string, { n: number } & Record<string, number>>, k: string) => { let t = 0, w = 0; for (const v of Object.values(o)) { t += v[k] * v.n; w += v.n } return t / w }
+  console.log('\ncomp style (ratio to league mean, sim | real)   kills/min   towers   dragons   barons   minutes   win rate')
+  for (const t of ['teamfight', 'poke', 'split', 'scaling', 'pick', 'snowball']) {
+    const a = sim[t], b = real[t]; if (!a || !b) continue
+    const f = (k: 'kpm' | 'towers' | 'dragons' | 'barons' | 'min') => `${(a[k] / avg(sim, k)).toFixed(2)}|${(b[k] / avg(real, k)).toFixed(2)}`.padEnd(10)
+    console.log(`${t.padEnd(10)} n${String(a.n).padStart(4)} (${(a.n / (2 * Math.max(300, n)) * 100).toFixed(0)}% | ${(b.n / Object.values(real).reduce((x, y) => x + y.n, 0) * 100).toFixed(0)}%)`.padEnd(40), f('kpm'), f('towers'), f('dragons'), f('barons'), f('min'), `${a.win.toFixed(2)}|${b.win.toFixed(2)}`)
+  }
+}

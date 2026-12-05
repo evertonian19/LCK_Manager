@@ -34,3 +34,19 @@ export function measure(n: number, seed0 = 9000) {
     firstTower: mean(opt('ft')), firstDragon: mean(opt('fd')), firstBaron: mean(opt('fb')), baronGames: opt('fb').length / n,
   }
 }
+
+/** Team-games grouped by the comp style of the team (scripts/data/draft-response.ts measures the same table over 17k real games). Values are per team and game. */
+export function measureByType(n: number, seed0 = 31000) {
+  const ids = TEAMS.map((t) => t.id)
+  const acc: Record<string, { n: number; win: number; min: number[]; kpm: number[]; towers: number[]; dragons: number[]; barons: number[] }> = {}
+  for (let i = 0; i < n; i++) {
+    const a = ids[i % ids.length], b = ids[(i * 7 + 3) % ids.length === i % ids.length ? (i + 1) % ids.length : (i * 7 + 3) % ids.length]
+    const r = playGame(a, b, seed0 + i * 17), f = r.frames[r.frames.length - 1], min = r.duration / 60
+    for (const [k, side] of (['blue', 'red'] as const).entries()) {
+      const e = (acc[r.comp[side].type] ??= { n: 0, win: 0, min: [], kpm: [], towers: [], dragons: [], barons: [] })
+      e.n++; if (r.winner === side) e.win++
+      e.min.push(min); e.kpm.push(f.teamKills[k] / min); e.towers.push(f.towers[k]); e.dragons.push(f.dragons[k]); e.barons.push(f.barons[k])
+    }
+  }
+  return Object.fromEntries(Object.entries(acc).map(([t, e]) => [t, { n: e.n, win: e.win / e.n, min: mean(e.min), kpm: mean(e.kpm), towers: mean(e.towers), dragons: mean(e.dragons), barons: mean(e.barons) }]))
+}

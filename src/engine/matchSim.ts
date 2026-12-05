@@ -2,7 +2,7 @@ import { CHAMP_BY_ID, PLAYER_BY_ID, TEAM_BY_ID } from '../data'
 import type { Patch, PlayerAttrs, Pos, Side } from '../types'
 import { ROLES } from '../types'
 import { laneEdge, synergy } from '../ai/draftBrain'
-import { analyzeComp, typeMatchup, type CompProfile } from './compAnalysis'
+import { STYLE_EDGE, analyzeComp, typeMatchup, type CompProfile } from './compAnalysis'
 import { BASE, CAMPS, CAMP_FIRST, CAMP_RESPAWN, LANES, OBJ_POS, lanePos, towerPos, type Lane, type XY } from './mapGeo'
 import { createMovement } from './movement'
 import { altBuildFor, buildFor, isCore, itemName, purchases, starterFor } from './items'
@@ -397,11 +397,11 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
     }
     const eng = (s: Side, o: Side) => {
       const a = comp[s].traits, b = comp[o].traits
-      if (kind === 'teamfight' || kind === 'objective') return 1 + 0.012 * (a.engage - b.engage) + 0.007 * (a.peel - b.peel) + typeMatchup(comp[s].type, comp[o].type) * 0.6
-      if (kind === 'siege') return 1 + 0.015 * (a.poke - b.poke) + 0.006 * (a.engage - b.engage)
-      return 1 + 0.016 * (a.pick - b.pick) + 0.006 * (a.burst - b.burst) // skirmish / gank
+      if (kind === 'teamfight' || kind === 'objective') return 1 + 0.006 * (a.engage - b.engage) + 0.0035 * (a.peel - b.peel) + typeMatchup(comp[s].type, comp[o].type) * 0.6
+      if (kind === 'siege') return 1 + 0.008 * (a.poke - b.poke) + 0.003 * (a.engage - b.engage)
+      return 1 + 0.008 * (a.pick - b.pick) + 0.003 * (a.burst - b.burst) // skirmish / gank (the style effects are small in real games: all styles win about half of them)
     }
-    const strSide = (s: Side, ps: P[], o: Side) => ps.reduce((a, p) => a + strength(p, now, 'fight') * (mods?.get(p) ?? 1), 0) * buff(s, now) * eng(s, o) * dmgBalancePenalty(s, now) * (1 + synBonus[s]) * dayForm[s] * planFactor(plans[s], plans[o]) * (kind === 'teamfight' || kind === 'objective' ? CONCEPT_FX[plans[s].concept].fight : 1)
+    const strSide = (s: Side, ps: P[], o: Side) => ps.reduce((a, p) => a + strength(p, now, 'fight') * (mods?.get(p) ?? 1), 0) * buff(s, now) * eng(s, o) * STYLE_EDGE[comp[s].type] * dmgBalancePenalty(s, now) * (1 + synBonus[s]) * dayForm[s] * planFactor(plans[s], plans[o]) * (kind === 'teamfight' || kind === 'objective' ? CONCEPT_FX[plans[s].concept].fight : 1)
     const noise = (ps: P[]) => Math.exp(rng.gauss() * 0.09 * (1 + (100 - ps.reduce((a, p) => a + p.consistency, 0) / ps.length) / 120))
     const A = strSide('blue', bluePs, 'red') * noise(bluePs)
     const B = strSide('red', redPs, 'blue') * noise(redPs)
@@ -660,7 +660,9 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
     const tb = macro('blue') * rng.range(0.78, 1.22), tr = macro('red') * rng.range(0.78, 1.22)
     const attacker: Side = tb >= tr ? 'blue' : 'red'
     const defenderAlive = alive(other(attacker), now)
-    const contestP = kind === 'grubs' ? 0.3 : kind === 'herald' ? 0.4 : 0.55
+    // a scaling comp that is behind gives an early objective up instead of forcing a fight it wants to avoid
+    const behindScaler = (s: Side) => comp[s].type === 'scaling' && now < 1500 && goldLead(s) < -0.03
+    const contestP = (kind === 'grubs' ? 0.3 : kind === 'herald' ? 0.4 : 0.55) * (behindScaler(other(attacker)) ? 0.7 : 1)
     const needed = kind === 'baron' || kind === 'elder' ? 3 : 2
     const attAlive = alive(attacker, now)
     if (attAlive.length < needed && defenderAlive.length < needed) return false
@@ -686,6 +688,15 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
           tpUse(p, mover.pos(p.idx), landing(pos), now, `🌀 ${nm(p)}, 텔레포트로 ${kind === 'dragon' ? '드래곤' : kind === 'herald' ? '전령' : kind === 'baron' ? '바론' : '장로'} 싸움에 합류`, 'tp')
           addMod(p, 1.05)
         }
+      }
+    }
+    // poke comps wear the pit down before it starts: the side with more poke starts the fight with the edge (and the log says so when it is clear)
+    if (kind !== 'grubs') {
+      const pk = comp[attacker].traits.poke - comp[other(attacker)].traits.poke
+      if (Math.abs(pk) >= 1) {
+        const ps = pk > 0 ? attacker : other(attacker), gain = 1 + 0.012 * clamp(Math.abs(pk), 0, 4)
+        for (const p of alive(ps, now)) addMod(p, gain)
+        if (Math.abs(pk) >= 2.2) push({ t: now - 4, type: 'fight', side: ps, x: pos[0], y: pos[1], text: `☄ ${teamName(ps)}, 포킹으로 오브젝트 앞 주도권을 잡는다` })
       }
     }
     let threw = false
@@ -877,6 +888,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       skirmish: m >= 6 ? 1.0 : 0.2,
       fight: m >= 11 ? (0.8 + 0.12 * Math.min(10, (comp.blue.traits.engage + comp.red.traits.engage) / 2)) * cfx('fight') : 0,
       split: m >= 12 ? 0.35 * ((comp.blue.traits.splitPush + comp.red.traits.splitPush) / 8) * cfx('split') : 0,
+      pickoff: m >= 5 ? 0.45 * ((comp.blue.traits.pick + comp.red.traits.pick) / 8) : 0,
       throwFight: m >= 16 && Math.max(gB0, gR0) > Math.min(gB0, gR0) * 1.1 ? 1.0 * clamp(1 + (68 - leadMental) / 25, 0.4, 2.2) * clamp(1 + (60 - side$(lead).reduce((x, p) => x + p.consistency, 0) / 5) / 80, 0.7, 1.4) : 0,
       backdoor: m >= 22 ? 0.9 * ((comp.blue.traits.splitPush + comp.red.traits.splitPush) / 10) * cfx('split') : 0,
     }
@@ -909,7 +921,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       // rare: the mid laner roams to a side lane instead of the jungler coming (aggressive, roam-minded mids; own stream decides)
       const mids = alive('blue', now).concat(alive('red', now)).filter((p) => p.role === 'MID')
       const roamer = mids.length && rare.chance(0.12) ? rare.pick(mids) : null
-      const g = roamer ?? rng.pick(gankers)
+      const g = roamer ?? (gankers.length > 1 ? (() => { const gw = gankers.map((p) => 0.4 + comp[p.side].phase.early / 8 + comp[p.side].traits.pick / 12); let u = rng.next() * gw.reduce((a, b) => a + b, 0); for (let i = 0; i < gankers.length; i++) { u -= gw[i]; if (u <= 0) return gankers[i] } return gankers[0] })() : gankers[0])
       // prefer lanes the jungler's laner is winning or losing badly
       const l = roamer ? (rare.chance(0.5) ? 'TOP' : 'BOT') : rng.pick(LANES)
       const { blue, red } = laneAdv(l, now)
@@ -957,7 +969,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       const aB = alive('blue', now), aR = alive('red', now)
       if (aB.length < 3 || aR.length < 3) return
       const obj = objectiveAvailable(now)
-      const l = bestLane(rng.chance(0.5) ? 'blue' : 'red')
+      const l = bestLane(rng.chance((comp.blue.traits.engage + 2) / (comp.blue.traits.engage + comp.red.traits.engage + 4)) ? 'blue' : 'red')
       const site = obj ? (obj === 'dragon' || obj === 'elder' ? OBJ_POS.dragon : OBJ_POS.baron) : lanePos(l, mover.wave(l))
       const reach = (ps: P[]) => ps.filter((p) => mover.eta(p.idx, site) <= 32)
       const rb = reach(aB), rr = reach(aR)
@@ -992,13 +1004,32 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
         if (f && f.winner !== cand.side) push({ t: now + 4, type: 'fight', side: f.winner, x: pos[0], y: pos[1], rare: 'catch', big: true, killer: cand.idx, text: `🪤 ${nm(cand)}, 사이드 라인에서 잘린다` })
         return
       }
-      if (rng.chance(0.55) && ops.length >= 1) {
+      const splitComp = comp[cand.side].type === 'split'
+      if (rng.chance(splitComp ? 0.45 : 0.55) && ops.length >= 1) {
         const defenders = [rng.pick(ops)]
         if (rng.chance(0.4) && ops.length > 1) defenders.push(rng.pick(ops.filter((p) => p !== defenders[0])))
         const pos = lanePos(l, 0.5 + 0.3 * (cand.side === 'blue' ? 1 : -1))
         const f = resolveFight(cand.side === 'blue' ? [cand] : defenders, cand.side === 'blue' ? defenders : [cand], 'skirmish', pos, now, l)
-        if (f && f.winner === cand.side && rng.chance(0.5)) takeTower(cand.side, l, now + 5, cand)
+        if (f && f.winner === cand.side && rng.chance(splitComp ? 0.62 : 0.5)) takeTower(cand.side, l, now + 5, cand)
       } else takeTower(cand.side, l, now + 10, cand)
+      return
+    }
+    if (kind === 'pickoff') {
+      // a pick comp catches the player who is furthest from his team: 2-3 of them arrive from the fog
+      const side: Side = rng.chance((comp.blue.traits.pick ** 2 + 1) / (comp.blue.traits.pick ** 2 + comp.red.traits.pick ** 2 + 2)) ? 'blue' : 'red'
+      const foes = alive(other(side), now), mine = alive(side, now)
+      if (foes.length < 3 || mine.length < 3) return
+      const cx = foes.reduce((a, p) => a + mover.pos(p.idx)[0], 0) / foes.length, cy = foes.reduce((a, p) => a + mover.pos(p.idx)[1], 0) / foes.length
+      const off = (p: P) => Math.hypot(mover.pos(p.idx)[0] - cx, mover.pos(p.idx)[1] - cy)
+      const victim = [...foes].sort((a, b) => off(b) - off(a))[0]
+      if (off(victim) < 0.12) return // they are together: nothing to catch
+      const spot = mover.pos(victim.idx)
+      const att = [...mine].sort((a, b) => mover.eta(a.idx, spot) - mover.eta(b.idx, spot)).slice(0, rng.int(2, 3))
+      const ready = mover.lastT + Math.max(...att.map((p) => mover.eta(p.idx, spot)))
+      if (ready > now + 20) return
+      const when = Math.max(now, ready - 2)
+      const f = resolveFight(side === 'blue' ? att : [victim], side === 'blue' ? [victim] : att, 'gank', jitter(spot, 0.01), when)
+      if (f && f.winner === side) convert(side, f, undefined, when + 8)
       return
     }
     if (kind === 'throwFight') {

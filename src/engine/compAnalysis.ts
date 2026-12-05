@@ -29,6 +29,12 @@ export function compScores(traits: Traits): Record<CompType, number> {
 export const compNorm = ((patterns as unknown as { compNorm?: Record<CompType, { mean: number; sd: number }> }).compNorm) ??
   ({ teamfight: { mean: 9, sd: 1 }, pick: { mean: 10.5, sd: 1 }, split: { mean: 9, sd: 1 }, poke: { mean: 10, sd: 1 }, snowball: { mean: 11, sd: 1 }, scaling: { mean: 12, sd: 1 } } as Record<CompType, { mean: number; sd: number }>)
 
+/**
+ * Strength of a comp style in a fight, fitted so that every style wins about as often as it does in 17k real major-league games (51-52% for split / snowball,
+ * 49% for poke / pick / scaling, scripts/calibrate-sim.ts prints the comparison). The styles differ in WHERE they win (catches, side lanes, sieges, late fights), not in how often.
+ */
+export const STYLE_EDGE: Record<CompType, number> = { teamfight: 0.96, pick: 0.95, split: 1.07, poke: 1, snowball: 1, scaling: 1.02 }
+
 export function analyzeComp(champIds: string[]): CompProfile {
   const keys: (keyof Traits)[] = ['engage', 'peel', 'poke', 'pick', 'splitPush', 'scaling', 'early', 'burst', 'sustain', 'objective']
   const traits = Object.fromEntries(keys.map((k) => [k, 0])) as unknown as Traits
