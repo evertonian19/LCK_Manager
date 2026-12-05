@@ -197,3 +197,22 @@ describe('draft timeout', () => {
     expect(applyAction(sw, 'Rakan').assign).toEqual(sw.assign)
   })
 })
+
+describe('aiTurnSafe', () => {
+  it('always advances exactly one step, even when the AI itself fails', async () => {
+    const { aiTurnSafe } = await import('../src/engine/series')
+    const { newDraft, isDone, unavailable } = await import('../src/engine/draft')
+    const { Rng } = await import('../src/engine/rng')
+    const { PATCHES } = await import('../src/data')
+    for (const bad of [false, true]) {
+      let d = newDraft([], 'red'); const rng = new Rng(5)
+      while (!isDone(d)) {
+        const before = d.step, taken = unavailable(d).size
+        d = aiTurnSafe(d, 'T1', bad ? 'NOPE' : 'GEN', bad ? (undefined as never) : PATCHES[0], rng)
+        expect(d.step).toBe(before + 1)
+        expect(unavailable(d).size).toBeGreaterThanOrEqual(taken)
+      }
+      expect(d.picks.blue.length + d.picks.red.length).toBe(10)
+    }
+  })
+})

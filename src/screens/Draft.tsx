@@ -13,7 +13,7 @@ import { coachOf } from '../engine/coach'
 import { pickCard } from '../engine/pickStats'
 import { RoleIcon } from '../components/RoleIcon'
 import { Rng } from '../engine/rng'
-import { aiDraftStep, rosterOf, setupFromDraft } from '../engine/series'
+import { aiTurnSafe, rosterOf, setupFromDraft } from '../engine/series'
 import { currentPatch, useGame } from '../store/gameStore'
 import type { Pos, Side } from '../types'
 import { Lineup } from './Lineup'
@@ -254,7 +254,7 @@ export function DraftScreen() {
   // normal turn, long think, now and then a lock near the end of the timer; heavier in the second ban phase and the last picks).
   // Own random source, so the choices themselves (rng.current) are unaffected.
   useEffect(() => {
-    if (!step || myTurn) return
+    if (done || myTurn) return
     const lastKind = d.step > 0 ? orderOf(d)[d.step - 1].kind : null
     const animMs = lastKind === 'ban' ? BAN_HOLD_MS : lastKind === 'pick' ? 1100 : 0
     const r = Math.random(), heavy = d.step >= 12 ? 0.12 : 0
@@ -262,10 +262,17 @@ export function DraftScreen() {
       : r < 0.6 ? 2.6 + Math.random() * 1.9 // normal
       : r < 0.88 + heavy / 2 ? 4.5 + Math.random() * 3.5 // thinking
       : 9 + Math.random() * Math.max(2, DURATION * 0.6 - 9) // last-second tension
-    const wait = Math.min(Math.max(animMs + 1200, secs * 1000), DURATION * 880)
-    const id = setTimeout(() => setDraft(aiDraftStep(d, live!.blue, live!.red, patch, rng.current)), wait)
-    return () => clearTimeout(id)
-  }, [d.step, myTurn]) // eslint-disable-line react-hooks/exhaustive-deps
+    const t0 = Date.now(), actAt = t0 + Math.min(Math.max(animMs + 1200, secs * 1000), DURATION * 880), hard = t0 + DURATION * 1000, stepNo = d.step
+    // a watchdog instead of a single timeout: it re-reads the live state every tick and a hard deadline (like the user's timer) guarantees progress
+    const id = setInterval(() => {
+      const cur = useGame.getState().live?.draft
+      if (!cur || cur.step !== stepNo) { clearInterval(id); return }
+      if (Date.now() < actAt && Date.now() < hard) return
+      clearInterval(id)
+      setDraft(aiTurnSafe(cur, live!.blue, live!.red, patch, rng.current))
+    }, 250)
+    return () => clearInterval(id)
+  }, [d.step, myTurn, done]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // after the last step: fill picks that were skipped on a timeout
   useEffect(() => {
