@@ -1,13 +1,14 @@
 import { CHAMPIONS, CHAMP_BY_ID } from '../data'
 import { analyzeComp, typeMatchup } from '../engine/compAnalysis'
 import { currentStep, firstOf, slotPlayers, unavailable, type DraftState, type StepKind } from '../engine/draft'
-import { banRate, banResponseLift, banRoleP, banSlotPrior, blindFit, duoShare, poolShare, protectLift, SERIES_BAN_REPEAT, targetBanRate, pickSlotPrior, pickSlotShare, compNeeds, compZ, denyP, draftPlan, earlyShare, flex, lanePool, laneEdge, presence, roleProb, nextRoleProb, synergy, teamBan, teamFirst, teamLift, teamPick } from './draftBrain'
+import { banRate, banResponseLift, banRoleP, banSlotPrior, blindFit, duoShare, poolShare, protectLift, SERIES_BAN_REPEAT, targetBanRate, pickSlotPrior, pickSlotShare, compNeeds, compZ, denyP, draftPlan, earlyShare, flex, lanePool, laneEdge, presence, roleProb, canPlayRole, nextRoleProb, synergy, teamBan, teamFirst, teamLift, teamPick } from './draftBrain'
 import { TIER_SCORE, metaFit, tierOf } from '../engine/meta'
 import type { Rng } from '../engine/rng'
 import type { Patch, Player, Pos, Side } from '../types'
 
 type Roster = Player[]
 /** Weights of the measured patterns against the champion scores (calibrated so the AI's role-by-slot table matches the real one: scripts/draft-report.ts). */
+const OFF_ROLE_PENALTY = 1000
 const ROLE_BONUS = 6, ARCH_K = 0.7, BAN_ROLE_K = 1.5
 const PICK_PRIOR = 0.8 // share of the measured slot coverage drawn directly for picks (the rest is the AI's own scoring)
 const PRIOR_SHARE = 1 // how much of the measured slot coverage is drawn directly (1 = all of it)
@@ -185,6 +186,7 @@ export function pickWithRole({ d, side, patch, rng, mine, theirs }: Omit<AiCtx, 
       const role = p.role
       const foe = enemyByRole[role]
       let s = shared + fit(c.id, p) * 4 + roleProb(c.id, role) * 1.2 + (role === target ? ROLE_BONUS : 0) // role by slot, drawn from the measured distribution
+      if (!canPlayRole(c.id, role)) s -= OFF_ROLE_PENALTY // hard rule: a champion nobody plays in this role is never picked for it (kept finite so a draft with no legal option still resolves)
       if (foe) {
         s += laneEdge(c.id, foe, role) * 18 // counter-pick against a revealed laner
       } else if (enemyLeft > 0 && theirOpen.some((q) => q.role === role)) {

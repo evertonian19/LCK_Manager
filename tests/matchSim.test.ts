@@ -36,6 +36,34 @@ describe('matchSim', () => {
     expect(a.duration).toBe(b.duration)
     expect(a.winner).toBe(b.winner)
   })
+  it('damage to champions matches real LCK games (per role, team total, shares)', () => {
+    // real LCK 2024-26 player games (Leaguepedia DamageToChampions, ~32 min): median damage per role and the team total
+    const REAL: Record<string, number> = { TOP: 17800, JGL: 12900, MID: 20700, ADC: 22200, SUP: 6100 }
+    const ROLES = ['TOP', 'JGL', 'MID', 'ADC', 'SUP']
+    const dmg: Record<string, number[]> = { TOP: [], JGL: [], MID: [], ADC: [], SUP: [] }
+    const team: number[] = [], shares: Record<string, number> = { TOP: 0, JGL: 0, MID: 0, ADC: 0, SUP: 0 }
+    const N = 40
+    for (let i = 0; i < N; i++) {
+      const r = playGame(i % 2 ? 'GEN' : 'T1', i % 2 ? 'T1' : 'GEN', 7000 + i)
+      for (const side of [0, 1]) {
+        const ps = r.parts.slice(side * 5, side * 5 + 5)
+        const tot = ps.reduce((a, p) => a + p.dmgDealt, 0)
+        team.push(tot)
+        ps.forEach((p, k) => { dmg[ROLES[k]].push(p.dmgDealt); shares[ROLES[k]] += p.dmgDealt / tot / (N * 2) })
+      }
+    }
+    const med = (xs: number[]) => [...xs].sort((a, b) => a - b)[xs.length >> 1]
+    for (const role of ROLES) {
+      expect(med(dmg[role]) / REAL[role], role).toBeGreaterThan(0.75)
+      expect(med(dmg[role]) / REAL[role], role).toBeLessThan(1.3)
+    }
+    const avgTeam = team.reduce((a, b) => a + b, 0) / team.length
+    expect(avgTeam).toBeGreaterThan(70000)
+    expect(avgTeam).toBeLessThan(105000)
+    expect(shares.SUP).toBeGreaterThan(0.06)
+    expect(shares.SUP).toBeLessThan(0.12)
+    expect(shares.ADC).toBeGreaterThan(shares.JGL)
+  }, 120000)
   it('calibration report', () => {
     const N = 200
     let strongWins = 0, dur = 0, kills = 0, towers = 0, barons = 0, gold = 0, dragons = 0

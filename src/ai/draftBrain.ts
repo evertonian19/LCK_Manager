@@ -27,6 +27,9 @@ export function roleProb(id: string, role: Pos): number {
   const pos = CHAMP_BY_ID[id]?.positions ?? []
   return pos.includes(role) ? 1 / pos.length : 0
 }
+/** Can the champion be played in this role: listed in its positions, or pros really play it there (>= 5% of its games). */
+export const canPlayRole = (id: string, role: Pos): boolean =>
+  !!CHAMP_BY_ID[id]?.positions.includes(role) || ((cs(id)?.games ?? 0) >= 8 && (cs(id)?.roles?.[role] ?? 0) >= 0.05)
 /** 0 = locked into one role, up to ~0.7 for true flex picks. */
 export function flex(id: string): number {
   const roles = (['TOP', 'JGL', 'MID', 'ADC', 'SUP'] as Pos[]).map((r) => roleProb(id, r))

@@ -93,12 +93,13 @@ function BanReveal({ fx }: { fx: Fx }) {
 }
 
 /** Five broadcast tiles of one side: slot tag top-left, player name bottom-left, role bottom-right; an empty slot shows only those. */
-function PickTiles({ side, d, fx, active, preview, roster, canSwap, swapFrom, swapped, onSwap }: {
+function PickTiles({ side, d, fx, active, preview, roster, canSwap, ai, swapFrom, swapped, onSwap }: {
   side: Side; d: DraftState; fx: Fx | null; active: boolean; preview: string | null; roster: ReturnType<typeof rosterOf>
-  canSwap: boolean; swapFrom: number | null; swapped: number[]; onSwap: (i: number) => void
+  canSwap: boolean; ai: boolean; swapFrom: number | null; swapped: number[]; onSwap: (i: number) => void
 }) {
   const picks = d.picks[side]
-  const who = ownerPlayers(picks, roster, d.assign?.[side])
+  // the AI team's picks sit on the roles it picked them for (best fit); only the user's team is bound to pick order until swapped
+  const who = ai ? slotPlayers(picks, roster, d.assign?.[side]) : ownerPlayers(picks, roster, d.assign?.[side])
   const nextSlot = picks.length
   return (
     <div className={`bc-tiles ${side}`}>
@@ -426,7 +427,7 @@ export function DraftScreen() {
         </div>
         <div className={`bc-timer ${(finalizing ? finalLeft : left) <= 5 && (finalizing || !done) ? 'low' : ''}`}><i style={{ width: `${((done && !finalizing) ? 0 : frac) * 100}%` }} /></div>
         <div className="bc-bar">
-          <PickTiles side="blue" d={d} fx={fx} active={!!step && step.side === 'blue' && !banPhase} preview={userSide === 'blue' && myTurn && !banPhase ? sel : null} roster={rosters.blue} canSwap={userSide === 'blue' && d.picks.blue.length >= 2} swapFrom={userSide === 'blue' ? swapFrom : null} swapped={userSide === 'blue' ? swapped : []} onSwap={onSwap} />
+          <PickTiles side="blue" d={d} fx={fx} active={!!step && step.side === 'blue' && !banPhase} preview={userSide === 'blue' && myTurn && !banPhase ? sel : null} roster={rosters.blue} canSwap={userSide === 'blue' && d.picks.blue.length >= 2} ai={userSide !== 'blue'} swapFrom={userSide === 'blue' ? swapFrom : null} swapped={userSide === 'blue' ? swapped : []} onSwap={onSwap} />
           <div className="bc-center">
             <div className="bc-pips"><span>{Array.from({ length: need }, (_, i) => <i key={i} className={i < wins(live!.blue) ? 'on' : ''} />)}</span><span>{Array.from({ length: need }, (_, i) => <i key={i} className={i < wins(live!.red) ? 'on' : ''} />)}</span></div>
             <div className="bc-logos">
@@ -436,7 +437,7 @@ export function DraftScreen() {
             <small>{live!.games.length + 1}세트 · {TEAM_BY_ID[firstOf(d) === 'blue' ? live!.blue : live!.red].short} 선픽</small>
             <small>PATCH {patch.id}</small>
           </div>
-          <PickTiles side="red" d={d} fx={fx} active={!!step && step.side === 'red' && !banPhase} preview={userSide === 'red' && myTurn && !banPhase ? sel : null} roster={rosters.red} canSwap={userSide === 'red' && d.picks.red.length >= 2} swapFrom={userSide === 'red' ? swapFrom : null} swapped={userSide === 'red' ? swapped : []} onSwap={onSwap} />
+          <PickTiles side="red" d={d} fx={fx} active={!!step && step.side === 'red' && !banPhase} preview={userSide === 'red' && myTurn && !banPhase ? sel : null} roster={rosters.red} canSwap={userSide === 'red' && d.picks.red.length >= 2} ai={userSide !== 'red'} swapFrom={userSide === 'red' ? swapFrom : null} swapped={userSide === 'red' ? swapped : []} onSwap={onSwap} />
         </div>
       </div>
     </div>

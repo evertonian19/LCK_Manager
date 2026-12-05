@@ -13,7 +13,11 @@ export function measure(n: number, seed0 = 9000) {
     const r = playGame(a, b, seed0 + i * 13)
     const f = r.frames[r.frames.length - 1]
     const win = r.winner === 'blue' ? 0 : 1
+    const ROLES = ['TOP', 'JGL', 'MID', 'ADC', 'SUP'] as const
+    const teamDmg = [0, 1].map((sd) => r.parts.filter((_, i) => (i < 5 ? 0 : 1) === sd).reduce((a, p) => a + p.dmgDealt, 0))
+    const per = r.parts.map((p, i) => ({ role: ROLES[i % 5], dmg: p.dmgDealt, share: p.dmgDealt / Math.max(1, teamDmg[i < 5 ? 0 : 1]), deaths: p.deaths, assists: p.assists, kills: p.kills }))
     return {
+      per, teamDmg,
       min: r.duration / 60, k: f.teamKills[0] + f.teamKills[1], t: f.towers[0] + f.towers[1], d: f.dragons[0] + f.dragons[1], b: f.barons[0] + f.barons[1],
       h: f.heralds[0] + f.heralds[1], pl: ((f.plates?.[0] ?? 0) + (f.plates?.[1] ?? 0)) / 2, inh: r.events.filter((e) => e.type === 'inhib').length, fewer: f.teamKills[win] < f.teamKills[1 - win], blueWin: win === 0,
       lead: (f.teamGold[win] - f.teamGold[1 - win]) / 1000, killShare: f.teamKills[win] / Math.max(1, f.teamKills[0] + f.teamKills[1]),
@@ -27,6 +31,11 @@ export function measure(n: number, seed0 = 9000) {
   const byLead = buckets.map(([a, b]) => { const x = g.filter((r) => r.lead >= a && r.lead < b); return { from: a, to: b, share: x.length / n, minutes: mean(x.map((r) => r.min)) } })
   return {
     over45: m.filter((x) => x > 45).length / n, winnerLead: mean(g.map((x) => x.lead)), winnerKillShare: mean(g.map((x) => x.killShare)), lengthVsLead: corr(g.map((x) => x.lead / x.min), m), byLead,
+    roles: Object.fromEntries((['TOP', 'JGL', 'MID', 'ADC', 'SUP'] as const).map((role) => {
+      const x = g.flatMap((gm, gi) => gm.per.filter((p) => p.role === role).map((p) => ({ ...p, min: m[gi] })))
+      return [role, { dmgMedian: q(x.map((p) => p.dmg), 0.5), dpm: mean(x.map((p) => p.dmg / p.min)), share: mean(x.map((p) => p.share)), deaths: mean(x.map((p) => p.deaths)), kills: mean(x.map((p) => p.kills)), assists: mean(x.map((p) => p.assists)) }]
+    })),
+    teamDmg: mean(g.flatMap((x) => x.teamDmg)),
     games: n, minutes: { mean: mean(m), p10: q(m, 0.1), p25: q(m, 0.25), p50: q(m, 0.5), p75: q(m, 0.75), p90: q(m, 0.9) },
     under25: m.filter((x) => x < 25).length / n, over40: m.filter((x) => x > 40).length / n,
     kills: mean(g.map((x) => x.k)), killsPerMin: mean(g.map((x) => x.k / x.min)), towers: mean(g.map((x) => x.t)), dragons: mean(g.map((x) => x.d)), barons: mean(g.map((x) => x.b)),

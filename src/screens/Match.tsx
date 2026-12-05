@@ -129,7 +129,7 @@ export function MatchScreen() {
         </div>
         <div className="mh-clock">
           <div className="mh-score"><span className="blue">{f.teamKills[0]}</span><i>:</i><span className="red">{f.teamKills[1]}</span></div>
-          <div className="mh-time">{fmtDur(t)} <small>/ {fmtDur(end)}</small></div>
+          <div className="mh-time">{fmtDur(t)}</div>
         </div>
         <div className="mh-team red">
           <span className="mh-gold">{k(f.teamGold[1])}{lead < 0 && <em>+{k(-lead)}</em>}</span>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { PLAYERS, PATCHES } from '../src/data'
 import { aiChoose, openPlayers } from '../src/ai/draftAI'
+import { canPlayRole } from '../src/ai/draftBrain'
 import { CHAMP_BY_ID } from '../src/data'
 import { DRAFT_ORDER, applyAction, assignRoles, canSelect, isDone, lockAfterGame, newDraft, ownerPlayers, arrangeBest, swapAction } from '../src/engine/draft'
 import { setupFromDraft } from '../src/engine/series'
@@ -131,6 +132,17 @@ describe('draft timeout', () => {
     const later = ownerPlayers(d.picks.blue, r, early.assign?.blue)
     expect(later.slice(0, 2).map((p) => p.id)).toEqual([r[1].id, r[0].id])
     expect(later.slice(2).map((p) => p.id)).toEqual([r[2].id, r[3].id, r[4].id])
+  })
+  it('AI never ends up with a champion on a role nobody plays it in (e.g. Yunara in the jungle)', () => {
+    const bad: string[] = []
+    for (let seed = 1; seed <= 40; seed++) {
+      const d = runDraft([], seed)
+      for (const [side, team] of [['blue', 'T1'], ['red', 'GEN']] as const) {
+        const fits = assignRoles(d.picks[side], roster(team))
+        for (const f of fits) if (!canPlayRole(f.champId, f.pos)) bad.push(`seed ${seed} ${side}: ${f.champId} as ${f.pos}`)
+      }
+    }
+    expect(bad).toEqual([])
   })
   it('arrangeBest equals the assignRoles optimum', () => {
     const d = runDraft([], 7)

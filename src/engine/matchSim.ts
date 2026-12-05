@@ -120,7 +120,11 @@ const DRAGON_FX: Record<string, { stack: number; soul: number }> = {
   '화염': { stack: 0.016, soul: 0.035 }, '대지': { stack: 0.013, soul: 0.03 }, '바다': { stack: 0.008, soul: 0.028 },
   '바람': { stack: 0.008, soul: 0.022 }, '마법공학': { stack: 0.014, soul: 0.03 }, '화학공학': { stack: 0.009, soul: 0.03 },
 }
-const ROLE_DMG: Record<Pos, number> = { TOP: 0.85, JGL: 0.7, MID: 1.1, ADC: 1.3, SUP: 0.3 }
+const ROLE_DMG: Record<Pos, number> = { TOP: 0.95, JGL: 0.82, MID: 0.98, ADC: 1.08, SUP: 0.5 } // who takes the share of a fight's damage (real LCK shares: TOP 22.6 / JGL 16.9 / MID 24.4 / ADC 27.8 / SUP 8.9 %)
+// Damage to champions is calibrated against real LCK 2024-26 player games (DamageToChampions, ~32 min): team total ~85k, DPM TOP 584 / JGL 431 / MID 677 / ADC 731 / SUP 216.
+// A part of it is dealt outside the big fights (lane trades, pokes, skirmishes, sieges); the fights themselves are scaled by FIGHT_DMG_K.
+const FIGHT_DMG_K = 0.19
+const POKE_DPM: Record<Pos, number> = { TOP: 230, JGL: 160, MID: 270, ADC: 290, SUP: 90 } // per minute alive, once lanes start
 // LCK-level creep score per minute by role (jungle CS includes camps) and the extra gold that is not minions/kills (plates, camps, support item)
 const ROLE_CSM: Record<Pos, number> = { TOP: 8.3, JGL: 5.9, MID: 8.8, ADC: 9.5, SUP: 1.2 }
 const ROLE_AMBIENT: Record<Pos, number> = { TOP: 0, JGL: 4, MID: 6.5, ADC: 8.5, SUP: 1.5 } // gold per 10 s tick
@@ -462,8 +466,10 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       const pool = [...group], out: P[] = []
       while (out.length < n && pool.length) {
         // aggressive players over-extend: a bit more likely to be the one who dies
-        const wts = pool.map((p) => (p.role === 'ADC' ? 1.3 : p.role === 'MID' ? 1.25 : p.role === 'SUP' ? 1 : p.role === 'JGL' ? 0.9 : 0.8) * (0.85 + p.aggression / 330) * (now < p.tiltUntil ? RARE.tiltVictim : 1) * rng.range(0.6, 1.4))
-        const i = wts.indexOf(Math.max(...wts))
+        const wts = pool.map((p) => (p.role === 'ADC' ? 1.15 : p.role === 'MID' ? 1.1 : p.role === 'SUP' ? 1 : p.role === 'JGL' ? 0.9 : 0.8) * (0.85 + p.aggression / 330) * (now < p.tiltUntil ? RARE.tiltVictim : 1) * rng.range(0.6, 1.4))
+        // weighted draw (real deaths are spread: ~2.6-3.4 per player in every role); the argmax made the same carry die every fight
+        let r = rng.next() * wts.reduce((a, b) => a + b, 0), i = 0
+        for (; i < wts.length - 1; i++) { r -= wts[i]; if (r <= 0) break }
         out.push(pool.splice(i, 1)[0])
       }
       return out
@@ -480,8 +486,8 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
 
     // damage accounting
     const dmgPool = (victims: P[], survivors: P[]) => victims.reduce((a, p) => a + ehp(p) * 1.15, 0) + survivors.reduce((a, p) => a + ehp(p) * 0.3, 0)
-    const dealToL = dmgPool(deathsL, L.filter((p) => !deathsL.includes(p))) * rng.range(1.25, 1.65)
-    const dealToW = dmgPool(deathsW, W.filter((p) => !deathsW.includes(p))) * rng.range(1.25, 1.65)
+    const dealToL = dmgPool(deathsL, L.filter((p) => !deathsL.includes(p))) * rng.range(1.25, 1.65) * FIGHT_DMG_K
+    const dealToW = dmgPool(deathsW, W.filter((p) => !deathsW.includes(p))) * rng.range(1.25, 1.65) * FIGHT_DMG_K
     const spread = (group: P[], total: number) => {
       const wts = group.map((p) => p.dmgW * strength(p, now, 'fight'))
       const sum = wts.reduce((a, b) => a + b, 0)
@@ -504,7 +510,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
         for (; ki < kWts.length - 1; ki++) { r -= kWts[ki]; if (r <= 0) break }
         if (prefer && killers.includes(prefer)) ki = killers.indexOf(prefer)
         const killer = killers[ki]
-        const assistants = killers.filter((p) => p !== killer && rng.chance(0.78))
+        const assistants = killers.filter((p) => p !== killer && rng.chance(0.62))
         const firstKill = cnt.kills.blue + cnt.kills.red === 0
         const hadStreak = v.streak
         killer.kills++; killer.streak++; cnt.kills[killerSide]++
@@ -853,6 +859,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       const csGain = (p.csm / 6) * csPhase(m) * (0.88 + 0.12 * p.laneSkill) * Math.exp(rng.gauss() * 0.1)
       p.cs += csGain
       p.gold += (m >= 1.83 ? 20.4 : 0) + csGain * 21 + (p.role === 'SUP' && m >= 3 ? 8 : 0) + ROLE_AMBIENT[p.role]
+      if (m >= 1.83) { const poke = (POKE_DPM[p.role] / 6) * (0.75 + 0.25 * p.laneSkill) * (m < 14 ? 0.85 : 1.1) * Math.exp(rng.gauss() * 0.12); p.dmgDealt += poke; p.dmgTaken += poke * 0.9 }
       if (m >= 1.4) p.xp += 96 * (p.role === 'SUP' ? 0.82 : p.role === 'JGL' ? 0.95 : 1)
       p.vision += ROLE_VISION[p.role] * (0.85 + 0.15 * p.macroSkill) * (m > 5 ? 1.15 : 0.8) * p.visionF
       if (now >= p.nextBack) {

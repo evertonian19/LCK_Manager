@@ -105,7 +105,7 @@ export function assignRoles(
     const c = CHAMP_BY_ID[champ]
     const posFit = c.positions[0] === p.role ? 1 : c.positions.includes(p.role) ? 0.8 : 0.35
     const mastery = p.pool[champ] ?? Math.max(25, p.overall - 45)
-    return mastery * posFit
+    return mastery * posFit - (c.positions.includes(p.role) ? 0 : 150) // an off-role placement only happens when no legal arrangement exists
   }
   let best: number[] = [], bestScore = -1
   for (const perm of perms(champIds.map((_, i) => i))) {
