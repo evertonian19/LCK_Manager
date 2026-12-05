@@ -56,3 +56,23 @@ describe('minion waves and recalls', () => {
     expect(n).toBeGreaterThan(20)
   })
 })
+
+describe('wards', () => {
+  it('supports ward more than anyone, wards last 90-150 s and sit on the map', () => {
+    for (const r of games) {
+      expect(r.wards.length).toBeGreaterThan(15)
+      for (const w of r.wards) { expect(w.t1 - w.t0).toBeGreaterThanOrEqual(90); expect(w.t1 - w.t0).toBeLessThanOrEqual(150); expect(w.at[0]).toBeGreaterThan(0); expect(w.at[0]).toBeLessThan(1) }
+      const by = (i: number) => r.wards.filter((w) => w.idx === i).length
+      expect(by(4) + by(9)).toBeGreaterThan(by(2) + by(7))
+    }
+  })
+  it('the ward placer stands at the ward when it goes down', () => {
+    let n = 0
+    for (const r of games) for (const w of r.wards) {
+      const f = r.frames.find((x) => x.t >= w.t0 && x.t - w.t0 < 10)
+      if (!f || !f.alive[w.idx]) continue
+      expect(Math.hypot(f.pos[w.idx][0] - w.at[0], f.pos[w.idx][1] - w.at[1])).toBeLessThan(0.3); n++
+    }
+    expect(n).toBeGreaterThan(30)
+  })
+})

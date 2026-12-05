@@ -4,7 +4,7 @@
 // and fights/objectives are attended by the players involved (who start walking before the event happens).
 import type { GameEvent } from './matchSim'
 import { FIRST_WAVE, newWave, stepWave, type LaneWave } from './waves'
-import { BASE, CAMPS, LANES, OBJ_POS, lanePos, route, routeLength, towerP, type Lane, type XY } from './mapGeo'
+import { WARD_SPOTS, BASE, CAMPS, LANES, OBJ_POS, lanePos, route, routeLength, towerP, type Lane, type XY } from './mapGeo'
 
 type Side = 'blue' | 'red'
 export interface MovePlayer { idx: number; side: Side; role: 'TOP' | 'JGL' | 'MID' | 'ADC' | 'SUP'; home: Lane | 'JGL'; respawnAt: number; deathAt: number }
@@ -39,7 +39,9 @@ const OBJ_KINDS = new Set(['dragon', 'baron', 'elder', 'herald', 'grubs'])
 interface Act { from: number; until: number; site: XY; players?: number[]; side?: Side; lane?: Lane; spread: number }
 interface TpPlan { start: number; end: number; to: XY }
 interface Recall { walkUntil: number; start: number; end: number; spot: XY }
-interface St { pos: XY; route: XY[]; goal: XY | null; tpAt: number; plan?: TpPlan; rc?: Recall }
+interface St { nextWard: number; errand?: XY; pos: XY; route: XY[]; goal: XY | null; tpAt: number; plan?: TpPlan; rc?: Recall }
+export interface WardLog { idx: number; side: Side; at: XY; t0: number; t1: number; control: boolean }
+export const WARD_RADIUS = 0.058
 export interface RecallLog { idx: number; start: number; end: number; at: XY }
 
 export interface Mover {
@@ -53,16 +55,18 @@ export interface Mover {
   /** Starts a recall; returns when he reaches the fountain (now if he could not recall). */
   recall(i: number, now: number): number
   recalls: RecallLog[]
+  wards: WardLog[]
   readonly lastT: number
 }
 
 export function createMovement(ctx: MoveCtx): Mover {
   const { parts } = ctx
-  const st: St[] = parts.map((p) => ({ pos: [...BASE[p.side]] as XY, route: [], goal: null, tpAt: -1 }))
+  const st: St[] = parts.map((p) => ({ pos: [...BASE[p.side]] as XY, route: [], goal: null, tpAt: -1, nextWard: p.role === 'SUP' ? 35 : p.role === 'JGL' ? 150 : 200 + p.idx * 17 }))
   const waves: LaneWave[] = [newWave(), newWave(), newWave()]
   const wave = [0.5, 0.5, 0.5] // front line of each lane (where the two waves meet), mirrored from `waves`
   let lastT = 0, known = 0
   const recallLog: RecallLog[] = []
+  const wardLog: WardLog[] = []
   let acts: Act[] = []
 
   const sgn = (s: Side) => (s === 'blue' ? 1 : -1)
@@ -117,15 +121,44 @@ export function createMovement(ctx: MoveCtx): Mover {
     if (obj) {
       const pit = obj === 'dragon' || obj === 'elder' || obj === 'grubs' ? OBJ_POS.dragon : OBJ_POS.baron
       const pitSite = obj === 'grubs' ? OBJ_POS.baron : pit
-      return [clamp(pitSite[0] - dir * 0.03 + hash(p.idx, 1) * 0.02, 0.03, 0.97), clamp(pitSite[1] + dir * 0.03 + hash(p.idx, 2) * 0.02, 0.03, 0.97)]
+      // each team sets up on its own side of the pit; frontline closer, carry and support a step behind
+      const back = p.role === 'ADC' || p.role === 'SUP' ? 0.035 : p.role === 'MID' ? 0.02 : 0
+      return [clamp(pitSite[0] - dir * (0.03 + back) + hash(p.idx, 1) * 0.015, 0.03, 0.97), clamp(pitSite[1] + dir * (0.03 + back) + hash(p.idx, 2) * 0.015, 0.03, 0.97)]
     }
     const pushes = LANES.map((_, i) => ctx.lanePush[i] * dir)
     const ahead = ctx.ahead(side)
     const li = ahead ? pushes.indexOf(Math.max(...pushes)) : pushes.indexOf(Math.min(...pushes)) // behind: defend the lane the enemy pushes
     const l = LANES[li]
     const toward = ahead ? wave[li] - dir * 0.05 : (side === 'blue' ? frontP('blue', li) + 0.07 : frontP('red', li) - 0.07)
+    // the top laner plays the side lane (1-3-1) unless the team is grouping on his lane; the rest stand in formation: frontline ahead, carry and support behind
+    if (p.role === 'TOP' && l !== 'TOP') return laneStand(p, s)
     const g = lanePos(l, clamp(safe(side, li, toward), loP(li) - 0.05, hiP(li) + 0.05))
-    return [clamp(g[0] + hash(p.idx, 3) * 0.03, 0.03, 0.97), clamp(g[1] + hash(p.idx, 4) * 0.03, 0.03, 0.97)]
+    const depth = p.role === 'JGL' ? 0.035 : p.role === 'MID' ? 0 : p.role === 'TOP' ? 0.03 : p.role === 'ADC' ? -0.03 : -0.02
+    const ph = lanePos(l, clamp(safe(side, li, toward + dir * depth), loP(li) - 0.05, hiP(li) + 0.05))
+    return [clamp(ph[0] + hash(p.idx, 3) * 0.02 - (g[0] - ph[0]) * 0, 0.03, 0.97), clamp(ph[1] + hash(p.idx, 4) * 0.02, 0.03, 0.97)]
+  }
+
+  const WARD_EVERY: Record<MovePlayer['role'], number> = { SUP: 55, JGL: 85, MID: 140, TOP: 170, ADC: 200 }
+  /** A ward trip: pick a spot on the way (own entrances early, the river mid game, deep spots when ahead) and walk there. */
+  function wardErrand(p: MovePlayer, s: number): XY | null {
+    const q = st[p.idx], m = s / 60
+    if (q.errand) {
+      if (dist(q.pos, q.errand) < 0.02) { // arrived: the ward goes down, lasts 90 s (150 s for a support's upgraded trinket)
+        const life = p.role === 'SUP' && m >= 3 ? 150 : 90
+        wardLog.push({ idx: p.idx, side: p.side, at: [...q.errand] as XY, t0: s, t1: s + life, control: m >= 6 && hash(p.idx, Math.floor(s)) > 0.82 })
+        q.errand = undefined; q.nextWard = s + WARD_EVERY[p.role] * (1 + 0.25 * hash(p.idx, Math.floor(s / 7)))
+        return null
+      }
+      if (s > q.nextWard + 60) { q.errand = undefined; q.nextWard = s + 30 } // gave up
+      return q.errand ?? null
+    }
+    if (s < q.nextWard || (m < 3 && p.role !== 'SUP' && p.role !== 'JGL')) return null
+    if (p.role === 'ADC' && m < 8) return null
+    const depth = m < 3 ? 0 : m < 14 || !ctx.ahead(p.side) ? 1 : 2
+    const spots = WARD_SPOTS.filter((w) => w.side === p.side && w.depth === depth)
+    const pick = spots[Math.floor((hash(p.idx, Math.floor(s / 11)) * 0.5 + 0.5) * spots.length) % spots.length]
+    q.errand = [...pick.at] as XY
+    return q.errand
   }
 
   function goalOf(p: MovePlayer, s: number): XY {
@@ -143,7 +176,8 @@ export function createMovement(ctx: MoveCtx): Mover {
       const j = (n: number) => hash(p.idx, Math.floor(best!.from) * 7 + n) * best!.spread
       return [clamp(best.site[0] + j(1), 0.03, 0.97), clamp(best.site[1] + j(2), 0.03, 0.97)]
     }
-    return idleGoal(p, s)
+    const trip = wardErrand(p, s)
+    return trip ?? idleGoal(p, s)
   }
 
   function updateWave(s: number) {
@@ -212,7 +246,7 @@ export function createMovement(ctx: MoveCtx): Mover {
     eta: (i, to) => routeLength(st[i].pos, to) / speedOf(parts[i].role, lastT),
     wave: (l) => wave[LANES.indexOf(l)],
     waveState: () => waves.map((w) => [Math.round(w.front * 1000) / 1000, Math.round(w.blue), Math.round(w.red)] as [number, number, number]),
-    recalls: recallLog,
+    recalls: recallLog, wards: wardLog,
     recall: (i, now) => {
       const p = parts[i], q = st[i]
       if (parts[i].respawnAt > now || q.rc) return now

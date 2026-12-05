@@ -79,6 +79,7 @@ export interface MatchResult {
   frames: Frame[]; events: GameEvent[]; parts: PartResult[]; mvp: number
   dragonTypes: string[]           // drakes slain, in order
   dragonBy: Record<Side, string[]> // the drakes each side took, in order
+  wards: { idx: number; side: Side; at: XY; t0: number; t1: number; control: boolean }[] // every ward placed: where, when and until when it gives vision
   recalls: { idx: number; start: number; end: number; at: XY }[] // every recall: the 8 s channel starts at `start` where he stands (`at`) and ends at the fountain
   dragonOrder: string[]           // full spawn order of drake types (the minimap shows the upcoming one)
   comp: { blue: CompProfile; red: CompProfile }
@@ -1285,6 +1286,6 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
   return {
     winner, duration: t, seed: setup.seed, patchId: patch.id,
     blueTeamId: setup.blue.teamId, redTeamId: setup.red.teamId,
-    frames, events, parts: results, mvp, dragonTypes: dragonLog, dragonBy, recalls: mover.recalls, dragonOrder: [...dragonKinds], comp, plans, styles,
+    frames, events, parts: results, mvp, dragonTypes: dragonLog, dragonBy, recalls: mover.recalls, wards: mover.wards, dragonOrder: [...dragonKinds], comp, plans, styles,
   }
 }

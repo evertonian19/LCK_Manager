@@ -161,3 +161,15 @@ export function routeLength(from: XY, to: XY): number {
   for (const q of route(from, to)) { d += near(p, q); p = q }
   return d
 }
+
+// ---- ward spots (blue half, game coordinates; red spots are the point mirror) ----
+const WARD_BLUE: { name: string; at: XY; depth: 0 | 1 | 2 }[] = [
+  { name: 'buffEntrance', at: [3600, 8900], depth: 0 }, { name: 'raptorEntrance', at: [6900, 5900], depth: 0 }, { name: 'topRiverBush', at: [5200, 9000], depth: 1 },
+  { name: 'dragonRiver', at: [9100, 5300], depth: 1 }, { name: 'dragonBush', at: [10100, 3300], depth: 1 }, { name: 'midRiver', at: [7000, 8100], depth: 1 },
+  { name: 'baronPitBush', at: [4700, 10900], depth: 2 }, { name: 'enemyRaptors', at: [8100, 9300], depth: 2 }, { name: 'enemyBotJungle', at: [11700, 6500], depth: 2 },
+]
+/** Ward spots: depth 0 = own jungle entrances, 1 = river, 2 = deep in the enemy half. */
+export const WARD_SPOTS: { name: string; at: XY; side: 'blue' | 'red'; depth: 0 | 1 | 2 }[] = [
+  ...WARD_BLUE.map((w) => ({ ...w, at: fromGame(w.at), side: 'blue' as const })),
+  ...WARD_BLUE.map((w) => ({ ...w, at: fromGame(mirror(w.at)), side: 'red' as const })),
+]

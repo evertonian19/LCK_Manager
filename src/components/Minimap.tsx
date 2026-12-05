@@ -261,6 +261,15 @@ export function Minimap({ result, timeRef, size = 640 }: { result: MatchResult; 
         ctx.globalAlpha = 1
       })
 
+      // --- wards: a small eye with a faint vision circle for as long as it lasts ---
+      result.wards?.forEach((w) => {
+        if (t < w.t0 || t > w.t1) return
+        const [x, y] = px(w.at), col = w.side === 'blue' ? BLUE : RED, fade = Math.min(1, (w.t1 - t) / 8)
+        ctx.globalAlpha = 0.12 * fade; ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, S * 0.058, 0, 7); ctx.fill()
+        ctx.globalAlpha = 0.9 * fade; ctx.fillStyle = w.control ? '#ff4fd8' : '#f5e66a'; ctx.strokeStyle = col; ctx.lineWidth = 1.5
+        ctx.beginPath(); ctx.arc(x, y, S * 0.0075, 0, 7); ctx.fill(); ctx.stroke(); ctx.globalAlpha = 1
+      })
+
       // --- recall channels: a ring that fills while the champion stands still ---
       result.recalls?.forEach((rc) => {
         if (t < rc.start || t > rc.end) return
