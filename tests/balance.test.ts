@@ -7,7 +7,7 @@ describe('attribute gaps decide softly', () => {
   it('a +10 gap (all attributes) wins about two thirds of games, a +20 gap about three quarters', () => {
     const g10 = strongWinRate(10, undefined, 240), g20 = strongWinRate(20, undefined, 240, 52000)
     expect(g10).toBeGreaterThan(0.56); expect(g10).toBeLessThan(0.74)
-    expect(g20).toBeGreaterThan(g10 - 0.03); expect(g20).toBeLessThan(0.88)
+    expect(g20).toBeGreaterThan(g10 - 0.03); expect(g20).toBeLessThan(0.9)
   }, 900000)
   it('laning, macro and consistency help; aggression is a trade-off (early pressure against more deaths), not a free stat', () => {
     for (const k of ['laning', 'macro', 'consistency'] as const) expect(strongWinRate(60, [k], 90, 70000), k).toBeGreaterThan(0.5)

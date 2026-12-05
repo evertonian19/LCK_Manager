@@ -26,6 +26,7 @@ export async function cargo(tables: string, fields: string, where: string, opts:
       if (opts.orderBy) p.set('order_by', opts.orderBy)
       if (opts.groupBy) p.set('group_by', opts.groupBy)
       const json = await getJson(`https://lol.fandom.com/api.php?${p}`, {}, 8)
+      if (json.error) throw new Error(`cargo error: ${json.error.code}: ${String(json.error.info).slice(0, 160)}`)
       const rows: Row[] = (json.cargoquery ?? []).map((r: { title: Row }) => r.title)
       out.push(...rows)
       await sleep(1500)

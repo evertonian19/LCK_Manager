@@ -1,30 +1,10 @@
 // Derives pro-draft statistics (priority, flex, lane counters, synergies) from Leaguepedia pick/ban records.
 // Output: src/data/draftStats.json (derived numbers only). Run: npm run sync-draft
 import { writeFileSync } from 'node:fs'
-import { cargo } from './util'
-import { champNameToId } from './sources'
-import championsJson from '../../src/data/champions.json'
+import { loadCorpus } from './draft-corpus'
 
-const ROLE: Record<string, string> = { Top: 'TOP', Jungle: 'JGL', Mid: 'MID', Bot: 'ADC', Support: 'SUP' }
 const ROLES = ['TOP', 'JGL', 'MID', 'ADC', 'SUP']
-// pick order of the draft: blue = Team1, red = Team2 (B1 R1 R2 B2 B3 R3 R4 B4 B5 R5)
-const SLOT = { 1: [0, 3, 4, 7, 8], 2: [1, 2, 5, 6, 9] } as const
 const K = 20 // shrinkage: prior of K games at 50%
-
-const WHERE = [
-  'OverviewPage LIKE "LCK/202%"', 'OverviewPage LIKE "LPL/202%"', 'OverviewPage LIKE "LEC/202%"', 'OverviewPage LIKE "LCS/202%"',
-  'OverviewPage LIKE "LTA%202%"', 'OverviewPage LIKE "LCP/202%"', 'OverviewPage LIKE "%World Championship%"', 'OverviewPage LIKE "%Mid-Season Invitational%"',
-  'OverviewPage LIKE "%First Stand%"', 'OverviewPage LIKE "%Asia Masters%"',
-].join(' OR ')
-
-/** How much a game counts: LCK now matters most; older seasons and other regions less; internationals fully. */
-function weight(page: string): number {
-  const y = page.includes('2026') ? 2026 : page.includes('2025') ? 2025 : 0
-  if (!y) return 0
-  if (/World Championship|Mid-Season|First Stand|Asia Masters/.test(page)) return y === 2026 ? 1 : 0.8
-  if (page.startsWith('LCK/')) return y === 2026 ? 1 : 0.7
-  return y === 2026 ? 0.6 : 0.4
-}
 
 interface Acc { g: number; w: number; raw: number }
 const bump = (m: Map<string, Acc>, key: string, wt: number, win: boolean) => {
@@ -35,31 +15,32 @@ const bump = (m: Map<string, Acc>, key: string, wt: number, win: boolean) => {
 const edge = (a: Acc) => (a.w + K / 2) / (a.g + K) - 0.5
 
 async function main() {
-  const ids = await champNameToId(championsJson.version)
-  const f = ['Team1', 'Team2'].flatMap((t) => [1, 2, 3, 4, 5].flatMap((k) => [`${t}Pick${k}=${t}P${k}`, `${t}Role${k}=${t}R${k}`, `${t}Ban${k}=${t}B${k}`]))
-  const rows = await cargo('PicksAndBansS7', [...f, 'Winner=win', 'OverviewPage=op', 'IsComplete=done'].join(','), `(${WHERE}) AND (OverviewPage LIKE "%2025%" OR OverviewPage LIKE "%2026%")`)
+  // multi-year corpus (scripts/data/draft-corpus.ts): each game already carries its recency x region weight, so current patches and the LCK count most
+  const corpus = await loadCorpus()
   const unknown = new Map<string, number>()
-  const id = (n: string) => { if (!n) return ''; const r = ids[n]; if (!r) unknown.set(n, (unknown.get(n) ?? 0) + 1); return r ?? '' }
 
   const champ = new Map<string, { g: number; w: number; picks: number; bans: number; ban1: number; slot: number; roles: Record<string, number> }>()
   const get = (c: string) => { let v = champ.get(c); if (!v) { v = { g: 0, w: 0, picks: 0, bans: 0, ban1: 0, slot: 0, roles: {} }; champ.set(c, v) } return v }
   const lane = new Map<string, Acc>(), syn = new Map<string, Acc>()
+  // roles follow the current pro seasons only (2025-26): champions change role over the years, and positions must match what pros play now
+  const recent = new Map<string, Record<string, number>>()
   let games = 0, wsum = 0
 
-  for (const r of rows) {
-    const wt = weight(r.op), win = r.win === '1' ? 1 : r.win === '2' ? 2 : 0
-    if (!wt || !win) continue
-    const teams = [1, 2].map((t) => [1, 2, 3, 4, 5].map((k) => ({ c: id(r[`Team${t}P${k}`]), role: ROLE[r[`Team${t}R${k}`]], slot: SLOT[t as 1 | 2][k - 1] })))
-    if (teams.some((t) => t.some((p) => !p.c || !p.role)) || teams.some((t) => new Set(t.map((p) => p.role)).size !== 5)) continue
-    games++; wsum += wt
+  for (const g of corpus) {
+    const wt = g.w, win = g.firstWon ? 1 : 2
+    if (!wt) continue
+    const teams = g.teams.map((t) => t.picks.map((p) => ({ c: p.c, role: p.role, slot: p.slot })))
+    // champion priority (presence, bans, win rate, pick slot) is the current meta only; lane matchups and synergies use every season, weighted
+    const wc = g.year >= 2025 ? wt : 0
+    games++; wsum += wc
     for (const t of [1, 2]) {
       const won = win === t
-      for (const k of [1, 2, 3, 4, 5]) {
-        const b = id(r[`Team${t}B${k}`]); if (!b) continue
-        const v = get(b); v.bans += wt; if (k <= 3) v.ban1 += wt
+      for (const b of g.teams[t - 1].bans) {
+        const v = get(b.c); v.bans += wc; if (b.slot <= 5) v.ban1 += wc
       }
       for (const p of teams[t - 1]) {
-        const v = get(p.c); v.g += wt; v.w += won ? wt : 0; v.picks += wt; v.slot += p.slot * wt; v.roles[p.role] = (v.roles[p.role] ?? 0) + wt
+        if (g.year >= 2025) { const r = recent.get(p.c) ?? {}; r[p.role] = (r[p.role] ?? 0) + wt; recent.set(p.c, r) }
+        const v = get(p.c); v.g += wc; v.w += won ? wc : 0; v.picks += wc; v.slot += p.slot * wc; v.roles[p.role] = (v.roles[p.role] ?? 0) + wc
       }
       const ps = teams[t - 1]
       for (let i = 0; i < 5; i++) for (let j = i + 1; j < 5; j++) bump(syn, [ps[i].c, ps[j].c].sort().join('|'), wt, won)
@@ -71,13 +52,14 @@ async function main() {
     }
   }
 
+  const rolesOf = (c: string, all: Record<string, number>) => { const r = recent.get(c); return r && Object.values(r).reduce((a, b) => a + b, 0) >= 3 ? r : all }
   const champs: Record<string, unknown> = {}
   for (const [c, v] of [...champ].sort()) {
     const tot = v.picks || 1
     champs[c] = {
       pres: +((v.picks + v.bans) / wsum).toFixed(3), ban: +(v.bans / wsum).toFixed(3), ban1: +(v.ban1 / Math.max(0.01, v.bans)).toFixed(2),
-      wr: +((v.w + K / 2) / (v.g + K)).toFixed(3), slot: +(v.slot / tot).toFixed(1), games: Math.round(v.picks),
-      roles: Object.fromEntries(Object.entries(v.roles).map(([r, n]) => [r, +(n / tot).toFixed(2)])),
+      wr: +((v.w + K / 2) / (v.g + K)).toFixed(3), slot: +(v.slot / tot).toFixed(1), games: Math.round(v.picks), rgames: Math.round(Object.values(rolesOf(c, v.roles)).reduce((x, y) => x + y, 0)),
+      roles: Object.fromEntries(Object.entries(rolesOf(c, v.roles)).map(([r, n]) => [r, +(n / Object.values(rolesOf(c, v.roles)).reduce((a, b) => a + b, 0)).toFixed(2)])),
     }
   }
   const laneOut: Record<string, Record<string, [number, number]>> = {}

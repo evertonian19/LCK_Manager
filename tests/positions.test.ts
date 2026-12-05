@@ -3,7 +3,9 @@ import { CHAMPIONS, CHAMP_BY_ID } from '../src/data'
 import stats from '../src/data/draftStats.json'
 import { derive } from '../scripts/data/positions'
 
-const st = stats.champs as Record<string, { games: number; roles: Record<string, number> }>
+const st = stats.champs as Record<string, { games: number; rgames?: number; roles: Record<string, number> }>
+/** Role shares come from the current seasons (2025-26), so "enough games" counts those. */
+const recentGames = (s: { games: number; rgames?: number }) => s.rgames ?? s.games
 
 describe('champion positions follow the current pro season', () => {
   it('every champion has 1-3 positions', () => {
@@ -11,14 +13,14 @@ describe('champion positions follow the current pro season', () => {
   })
   it('the main pro role is first for champions with enough games', () => {
     for (const [id, s] of Object.entries(st)) {
-      if (s.games < 20 || !CHAMP_BY_ID[id]) continue
+      if (recentGames(s) < 20 || !CHAMP_BY_ID[id]) continue
       const top = Object.entries(s.roles).sort((a, b) => b[1] - a[1])[0][0]
       expect(CHAMP_BY_ID[id].positions[0], id).toBe(top)
     }
   })
   it('no listed role is one pros (almost) never play', () => {
     for (const c of CHAMPIONS) {
-      const s = st[c.id]; if (!s || s.games < 20) continue
+      const s = st[c.id]; if (!s || recentGames(s) < 20) continue
       for (const p of c.positions.slice(0, 3)) if (!['Akali', 'Jax'].includes(c.id)) expect(s.roles[p] ?? 0, `${c.id} ${p}`).toBeGreaterThanOrEqual(0.03)
     }
   })

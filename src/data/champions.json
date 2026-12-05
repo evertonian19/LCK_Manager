@@ -470,8 +470,8 @@
     "Support"
    ],
    "positions": [
-    "SUP",
-    "MID"
+    "JGL",
+    "SUP"
    ],
    "dmg": "AP",
    "traits": {
@@ -798,8 +798,8 @@
     "Mage"
    ],
    "positions": [
-    "JGL",
-    "MID"
+    "MID",
+    "JGL"
    ],
    "dmg": "AP",
    "traits": {
@@ -934,8 +934,7 @@
     "Assassin"
    ],
    "positions": [
-    "TOP",
-    "MID"
+    "TOP"
    ],
    "dmg": "AD",
    "traits": {
@@ -1424,8 +1423,8 @@
    ],
    "positions": [
     "TOP",
-    "JGL",
-    "MID"
+    "MID",
+    "JGL"
    ],
    "dmg": "AD",
    "traits": {
@@ -1558,7 +1557,8 @@
     "Support"
    ],
    "positions": [
-    "SUP"
+    "SUP",
+    "MID"
    ],
    "dmg": "AP",
    "traits": {
@@ -2175,7 +2175,8 @@
    ],
    "positions": [
     "JGL",
-    "SUP"
+    "SUP",
+    "TOP"
    ],
    "dmg": "MIXED",
    "traits": {
@@ -2447,8 +2448,8 @@
     "Tank"
    ],
    "positions": [
-    "TOP",
-    "JGL"
+    "JGL",
+    "TOP"
    ],
    "dmg": "MIXED",
    "traits": {
@@ -2908,7 +2909,8 @@
     "Tank"
    ],
    "positions": [
-    "TOP"
+    "TOP",
+    "JGL"
    ],
    "dmg": "AD",
    "traits": {
@@ -3530,8 +3532,7 @@
    ],
    "positions": [
     "MID",
-    "TOP",
-    "SUP"
+    "TOP"
    ],
    "dmg": "AP",
    "traits": {
@@ -3585,7 +3586,8 @@
     "Mage"
    ],
    "positions": [
-    "MID"
+    "MID",
+    "ADC"
    ],
    "dmg": "AP",
    "traits": {
@@ -3774,8 +3776,8 @@
     "Assassin"
    ],
    "positions": [
-    "MID",
     "ADC",
+    "MID",
     "TOP"
    ],
    "dmg": "MIXED",
@@ -3830,7 +3832,8 @@
     "Assassin"
    ],
    "positions": [
-    "TOP"
+    "TOP",
+    "MID"
    ],
    "dmg": "AD",
    "traits": {
@@ -3994,7 +3997,8 @@
     "Assassin"
    ],
    "positions": [
-    "TOP"
+    "TOP",
+    "ADC"
    ],
    "dmg": "AD",
    "traits": {
@@ -4074,7 +4078,8 @@
     "Mage"
    ],
    "positions": [
-    "MID"
+    "MID",
+    "TOP"
    ],
    "dmg": "MIXED",
    "traits": {
@@ -4183,8 +4188,7 @@
    ],
    "positions": [
     "TOP",
-    "MID",
-    "ADC"
+    "MID"
    ],
    "dmg": "AP",
    "traits": {
@@ -4292,9 +4296,8 @@
     "Support"
    ],
    "positions": [
-    "ADC",
     "MID",
-    "SUP"
+    "ADC"
    ],
    "dmg": "AP",
    "traits": {
@@ -4348,8 +4351,8 @@
     "Assassin"
    ],
    "positions": [
-    "TOP",
     "MID",
+    "TOP",
     "ADC"
    ],
    "dmg": "AD",
@@ -4377,7 +4380,8 @@
     "Assassin"
    ],
    "positions": [
-    "MID"
+    "MID",
+    "TOP"
    ],
    "dmg": "AD",
    "traits": {
