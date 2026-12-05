@@ -24,6 +24,7 @@
     "sync-team-draft": "tsx scripts/data/team-draft.ts",
     "sync-draft-patterns": "tsx scripts/data/draft-patterns.ts",
     "sync-draft-response": "tsx scripts/data/draft-response.ts",
+    "sync-timeline": "tsx scripts/data/gol-teams.ts",
     "draft-report": "tsx scripts/draft-report.ts",
     "calibrate-sim": "tsx scripts/calibrate-sim.ts",
     "rare-report": "tsx scripts/rare-report.ts",
