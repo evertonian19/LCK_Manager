@@ -107,7 +107,7 @@ function PickTiles({ side, d, show, active, preview, roster, canSwap, hideOff, s
   const cols = Array.from({ length: 5 }, (_, i) => {
     if (open < 0) return '1fr'
     const pi = who.findIndex((p) => p.id === roster[i].id)
-    return pi === open ? '3.6fr' : '0.55fr'
+    return pi === open ? '2.75fr' : '1fr'
   }).join(' ')
   return (
     <div className={`bc-tiles ${side} ${open >= 0 ? 'opened' : ''}`} style={{ gridTemplateColumns: cols }}>
@@ -132,9 +132,9 @@ function PickTiles({ side, d, show, active, preview, roster, canSwap, hideOff, s
             {canSwap && id && <button className="swap-btn" title={swapFrom === null ? '챔피언 교체' : swapFrom === pi ? '취소' : '여기와 교체'} aria-label="챔피언 교체" onClick={() => onSwap(pi)}>⇄</button>}
             {just && id && (() => { const c = pickCard(player, id); return (
               <div className="bc-pickcard" key={show!.key}>
-                <div><small>피어리스 밴픽률</small><b>{c.fearless}</b></div>
-                <div><small>픽률</small><b>{c.pickRate}</b></div>
-                <div><small>이번 시즌</small><b className={c.hasRecord ? '' : 'none'}>{c.record}</b></div>
+                <div className="big"><b>{c.fearless}</b><small>FEARLESS PB%</small></div>
+                <div><b>{c.pickRate}</b><small>PICK</small></div>
+                <div className={`rec ${c.hasRecord ? '' : 'none'}`}><b>{c.record}</b></div>
               </div>) })()}
             <b className="name">{(player?.ign ?? '').toUpperCase()}</b>
             {player && <RoleIcon role={player.role} />}

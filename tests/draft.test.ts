@@ -152,8 +152,8 @@ describe('draft timeout', () => {
     expect(pickCard(p, 'Jinx').record).toBe('기록 없음')
     expect(pickCard(undefined, 'Ahri').hasRecord).toBe(false)
     const c = pickCard(p, 'Ahri')
-    expect(c.fearless).toMatch(/^\d+%$/); expect(c.pickRate).toMatch(/^\d+%$/)
-    expect(parseInt(c.pickRate)).toBeLessThanOrEqual(parseInt(c.fearless))
+    expect(c.fearless).toMatch(/^\d+\.\d%$/); expect(c.pickRate).toMatch(/^\d+\.\d%$/)
+    expect(parseFloat(c.pickRate)).toBeLessThanOrEqual(parseFloat(c.fearless))
   })
   it('arrangeBest equals the assignRoles optimum', () => {
     const d = runDraft([], 7)
