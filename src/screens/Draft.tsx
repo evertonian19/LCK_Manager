@@ -126,7 +126,7 @@ function PickTiles({ side, d, show, active, preview, roster, canSwap, hideOff, s
             key={`${i}-${id ?? ''}`}
             className={`bc-tile ${side} ${champ ? 'has' : 'empty'} ${showPreview ? 'preview' : ''} ${isNext ? 'active' : ''} ${just ? 'just' : ''} ${swapped.includes(pi) ? 'swapped' : ''} ${swapFrom === pi ? 'swap-from' : ''}`}
           >
-            {champ && <img className="art" src={champ.splash} alt="" />}
+            {champ && <img className="art" src={centeredArt(champ.id)} alt="" onError={(e) => { const im = e.currentTarget; if (im.src !== champ.splash) im.src = champ.splash }} />}
             {just && <span className="ring" />}
             <span className="tag">{side === 'blue' ? 'B' : 'R'}{i + 1}</span>
             {canSwap && id && <button className="swap-btn" title={swapFrom === null ? '챔피언 교체' : swapFrom === pi ? '취소' : '여기와 교체'} aria-label="챔피언 교체" onClick={() => onSwap(pi)}>⇄</button>}
