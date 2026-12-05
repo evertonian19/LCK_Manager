@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { PLAYERS, PATCHES } from '../src/data'
 import { aiChoose, openPlayers } from '../src/ai/draftAI'
 import { canPlayRole } from '../src/ai/draftBrain'
-import { pickStatLines } from '../src/engine/pickStats'
+import { pickCard } from '../src/engine/pickStats'
 import { CHAMP_BY_ID } from '../src/data'
 import { DRAFT_ORDER, applyAction, assignRoles, finalPlayers, canSelect, isDone, lockAfterGame, newDraft, ownerPlayers, arrangeBest, swapAction } from '../src/engine/draft'
 import { setupFromDraft } from '../src/engine/series'
@@ -145,13 +145,15 @@ describe('draft timeout', () => {
     }
     expect(bad).toEqual([])
   })
-  it('pick screen stat lines: season record of the lane player and the pro pick/ban rate', () => {
+  it('pick card: the lane player\'s season W - L on the champion and the pro pick/ban rates', () => {
     const p = { poolStats: { Ahri: { games: 3, wins: 2, kda: 4 }, Zed: { games: 0, wins: 0, kda: 0 } } }
-    expect(pickStatLines(p, 'Ahri').season).toBe('시즌 2승 1패 67%')
-    expect(pickStatLines(p, 'Zed').season).toBe('시즌 기록 없음')
-    expect(pickStatLines(p, 'Jinx').season).toBe('시즌 기록 없음')
-    expect(pickStatLines(undefined, 'Ahri').season).toBe('시즌 기록 없음')
-    expect(pickStatLines(p, 'Ahri').rates).toMatch(/^밴픽률 \d+% · 밴 \d+%$/)
+    expect(pickCard(p, 'Ahri')).toMatchObject({ record: '2W - 1L', wins: 2, losses: 1, hasRecord: true })
+    expect(pickCard(p, 'Zed').hasRecord).toBe(false)
+    expect(pickCard(p, 'Jinx').record).toBe('기록 없음')
+    expect(pickCard(undefined, 'Ahri').hasRecord).toBe(false)
+    const c = pickCard(p, 'Ahri')
+    expect(c.fearless).toMatch(/^\d+%$/); expect(c.pickRate).toMatch(/^\d+%$/)
+    expect(parseInt(c.pickRate)).toBeLessThanOrEqual(parseInt(c.fearless))
   })
   it('arrangeBest equals the assignRoles optimum', () => {
     const d = runDraft([], 7)

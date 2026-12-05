@@ -55,11 +55,21 @@
 @keyframes bcGlowRed { 0%, 100% { box-shadow: inset 0 0 0 2px rgba(255, 107, 115, 0.35), 0 0 6px rgba(255, 80, 95, 0.15); } 50% { box-shadow: inset 0 0 0 3px rgba(255, 107, 115, 0.95), 0 0 24px rgba(255, 80, 95, 0.55); } }
 @keyframes bcFade { 0%, 100% { opacity: 0.25; } 50% { opacity: 0.9; } }
 @media (prefers-reduced-motion: reduce) { .bc-tile.active, .bc-tile.active::before { animation: none !important; } }
-/* the locked pick: the lane player's season record on the champion and its pro pick / ban rate */
-.bc-stat { position: absolute; z-index: 2; left: 6px; right: 6px; bottom: calc(clamp(11px, 1vw, 15px) + 14px); display: flex; flex-direction: column; gap: 1px; font-size: clamp(9px, 0.78vw, 12px); line-height: 1.25; color: #e9e2cf; text-shadow: 0 1px 4px #000, 0 0 8px #000; animation: bcStatIn 0.6s ease-out both; pointer-events: none; }
-.bc-stat span:last-child { color: #a9c8e8; }
-.bc-tile.red .bc-stat span:last-child { color: #f0b3b8; }
-@keyframes bcStatIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+/* the locked pick: its plate widens to the left for two seconds (the others squeeze) and a stat card slides in on its right */
+.bc-tiles { transition: grid-template-columns 0.45s cubic-bezier(0.22, 0.9, 0.3, 1); }
+.bc-tiles.opened .bc-tile:not(.just) .name, .bc-tiles.opened .bc-tile:not(.just) .role-ico, .bc-tiles.opened .bc-tile:not(.just) .tag { opacity: 0; }
+.bc-tiles.opened .bc-tile:not(.just) .art { filter: brightness(0.6); }
+.bc-tile.just .art { object-position: left top; }
+.bc-pickcard { position: absolute; z-index: 3; top: 0; bottom: 0; right: 0; width: 62%; display: flex; align-items: center; justify-content: space-around; gap: 6px; padding: 0 10px; background: linear-gradient(90deg, rgba(2, 4, 10, 0), rgba(2, 4, 10, 0.88) 28%); animation: bcCardIn 0.5s 0.15s cubic-bezier(0.22, 0.9, 0.3, 1) both; pointer-events: none; }
+.bc-pickcard > div { display: flex; flex-direction: column; align-items: center; gap: 2px; padding-left: 8px; border-left: 2px solid #5fb8ff; }
+.bc-tile.red .bc-pickcard > div { border-left-color: #ff6b73; }
+.bc-pickcard small { font-size: clamp(9px, 0.8vw, 12px); letter-spacing: 0.04em; color: #b9c2d4; white-space: nowrap; }
+.bc-pickcard b { font-size: clamp(14px, 1.7vw, 26px); font-weight: 900; color: #fff; text-shadow: 0 1px 6px #000; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bc-pickcard b.none { font-size: clamp(11px, 1vw, 15px); color: #8d93a5; }
+@keyframes bcCardIn { from { opacity: 0; transform: translateX(-24px); } to { opacity: 1; transform: none; } }
+/* player name lies sideways at the bottom left with the position icon beside it */
+.bc-tile .name { left: 6px; right: auto; bottom: 8px; max-height: 62%; writing-mode: vertical-rl; transform: rotate(180deg); text-overflow: ellipsis; overflow: hidden; line-height: 1; }
+.bc-tile .role-ico { left: calc(6px + clamp(11px, 1vw, 15px) + 4px); right: auto; bottom: 8px; }
 .bc-tile.swap-from { box-shadow: inset 0 0 0 3px #0ac8b9; }
 .bc-tile.swapped { animation: swapFlip 0.6s ease; }
 /* the "촹~" moment: art revealed by a travelling gradient mask + light sweep + bloom */
@@ -98,3 +108,5 @@ body:has(.bc) .fixed.bottom-4.right-4 { bottom: auto; top: 12px; right: 12px; }
 .bc-picker.waiting .cs-grid button { cursor: default; }
 .bc-picker .think .dots::after { content: ''; display: inline-block; width: 1.4em; text-align: left; animation: bc-dots 1.2s steps(4, end) infinite; }
 @keyframes bc-dots { 0% { content: ''; } 25% { content: '.'; } 50% { content: '..'; } 75% { content: '...'; } }
+
+@keyframes csBloom { 0% { filter: brightness(2.2) saturate(1.4); } 100% { filter: none; } }
