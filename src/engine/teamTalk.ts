@@ -21,7 +21,9 @@ export interface TalkInput {
   cond?: CondMap
 }
 export interface Reaction { playerId: string; ign: string; text: string; mood: 'up' | 'neutral' | 'down'; dMorale: number; dValue: number; kind: ReactionKind }
-export interface TalkOutcome { reactions: Reaction[]; focus: Record<string, 'lane' | 'objective'>; summary: string }
+/** What the coach says out loud (`to` = the one player it is aimed at, otherwise the whole team). */
+export interface CoachLine { text: string; to?: string }
+export interface TalkOutcome { reactions: Reaction[]; focus: Record<string, 'lane' | 'objective'>; summary: string; coachLines: CoachLine[] }
 
 export const TONES: { id: Tone; label: string; desc: string }[] = [
   { id: 'praise', label: '칭찬', desc: '잘한 점을 짚어 자신감을 심어준다. 졌을 땐 효과가 작다.' },
@@ -62,6 +64,33 @@ const PICK_LINES: Record<PickKind, { up: string[]; down: string[] }> = {
   trust: { up: ['믿어주셔서 감사합니다. 실망시키지 않겠습니다.'], down: ['…감사합니다.'] },
   lane: { up: ['라인전부터 확실히 눌러볼게요.'], down: ['라인전… 부담이 크네요.'] },
   objective: { up: ['오브젝트 타이밍 맞춰서 움직일게요.'], down: ['저도 하고 싶은데, 라인이 걱정돼요.'] },
+}
+
+// What the coach says for each tone (after a won / lost set). Drawn after all player reactions, so the reactions of a seed never change.
+const COACH_LINES: Record<Tone, { win: string[]; loss: string[] }> = {
+  praise: { win: ['좋았어, 다들 잘했다. 이 흐름 그대로 가자.', '오늘 호흡 좋다. 자신감 가져도 된다.'], loss: ['졌지만 잘한 부분도 많았다. 고개 들어.', '내용은 나쁘지 않았다. 한 끗 차이야.'] },
+  calm: { win: ['들뜨지 말고 차분하게, 다음 세트도 똑같이 하자.', '이겼다고 풀어지지 마. 하던 대로만 하면 된다.'], loss: ['괜찮아, 숨 한번 고르자. 아직 안 끝났다.', '진 건 잊고 다음 세트만 생각하자.'] },
+  motivate: { win: ['이 기세로 끝내자. 한 세트만 더!', '지금 분위기면 충분히 가져온다.'], loss: ['아직 안 졌다. 한 세트씩 뒤집으면 돼!', '여기서부터가 진짜다. 반전 보여주자.'] },
+  criticize: { win: ['이겼지만 실수가 많았다. 그건 짚고 넘어가자.', '결과는 좋은데 내용은 아쉬웠어. 고쳐야 할 게 있다.'], loss: ['오늘 판단이 너무 안일했다. 뭐가 문제였는지 생각해 봐.', '같은 실수를 반복하고 있어. 정신 차리자.'] },
+  angry: { win: ['이기고도 이런 플레이가 나오냐! 다들 똑바로 해!', '운 좋게 이긴 거야. 이대로면 다음엔 못 이겨!'], loss: ['이게 지금 LCK 경기야? 다들 정신 차려!', '대체 뭘 하자는 거야! 준비한 게 하나도 안 보여!'] },
+  expect: { win: ['난 너희가 이길 거라 믿는다. 그대로 보여줘.', '우승 후보답게, 끝까지 간다.'], loss: ['그래도 난 너희를 믿는다. 이 팀은 이 정도가 아니야.', '이길 수 있는 팀이다. 기대하고 있어.'] },
+}
+const PICK_COACH_LINES: Record<PickKind, string[]> = {
+  praise: ['{ign}, 오늘 네 플레이 좋았다. 잘했어.', '{ign}, 방금 그 판단 아주 좋았다.'],
+  criticize: ['{ign}, 아까 그 플레이는 아쉬웠다. 짚고 가자.', '{ign}, 그 타이밍엔 그러면 안 됐어.'],
+  angry: ['{ign}! 너 지금 뭐 하는 거야!', '{ign}, 이게 최선이었다고 말할 수 있어?'],
+  trust: ['{ign}, 난 너 믿는다. 네 플레이만 해.', '{ign}, 위축될 필요 없어. 내가 널 믿는다.'],
+  lane: ['{ign}, 다음 세트는 라인전부터 확실히 눌러줘.', '{ign}, 초반부터 주도권 잡자.'],
+  objective: ['{ign}, 다음 세트는 오브젝트 타이밍 먼저 보자.', '{ign}, 운영 쪽 콜 네가 잘 챙겨줘.'],
+}
+// Lines only one coach says (key = the coach's ign in lower case); they replace the generic line for that tone / instruction, win or lose.
+const COACH_SPECIAL: Record<string, Partial<Record<Tone | PickKind, string[]>>> = {
+  cvmax: { angry: ['왜 달리기를 하는데 거꾸로 뛰어??', '통나무를 왜 안 들으려고 해??', '끝낼 수 있어도 끝내지 마! 상대가 못하길 바라지 말라고!'] },
+}
+const PRE_COACH_LINES: Record<PreTalk, string[]> = {
+  motivate: ['준비한 대로만 하자. 오늘 보여주는 거다!', '다들 연습한 만큼만 하면 된다. 가자!'],
+  calm: ['긴장하지 마. 평소처럼, 차분하게.', '숨 크게 쉬고, 하던 대로 하자.'],
+  joke: ['야, 너무 굳었다. 웃으면서 하자, 웃으면서.', '오늘 지면 내가 저녁 쏜다. 이기면? 그것도 내가 쏜다.'],
 }
 
 const REACT_LINES: Record<ReactionKind, string[]> = {
@@ -154,7 +183,11 @@ export function holdTalk(input: TalkInput, tone: Tone | null, pick: Pick | null,
   }
   const avgM = reactions.reduce((a, r) => a + r.dMorale, 0) / Math.max(1, reactions.length)
   const summary = !tone && !pick ? '대화 없이 다음 세트를 준비한다.' : avgM >= 0.5 ? '선수들의 눈빛이 달라졌다. 분위기가 살아난다.' : avgM >= 0 ? '선수들은 담담하게 받아들였다.' : '라커룸 분위기가 무겁다. 말이 지나쳤을지도 모른다.'
-  return { reactions, focus, summary }
+  const coachLines: CoachLine[] = []
+  const special = COACH_SPECIAL[input.coach?.ign.toLowerCase() ?? '']
+  if (tone) coachLines.push({ text: rng.pick(special?.[tone] ?? COACH_LINES[tone][input.won ? 'win' : 'loss']) })
+  if (pick) { const ign = input.parts.find((x) => x.playerId === pick.playerId)?.ign ?? ''; coachLines.push({ text: special?.[pick.kind] ? `${ign}, ${rng.pick(special[pick.kind]!)}` : rng.pick(PICK_COACH_LINES[pick.kind]).replace('{ign}', ign), to: pick.playerId }) }
+  return { reactions, focus, summary, coachLines }
 }
 
 /** Applies the reactions to the persistent condition map. */
@@ -193,5 +226,5 @@ export function preTalk(players: { id: string; ign: string }[], kind: PreTalk, c
     return { playerId: pl.id, ign: pl.ign, text: mood === 'neutral' ? '(고개를 끄덕인다)' : rng.pick(PRE_LINES[kind][mood]), mood, dMorale: +dM.toFixed(2), dValue: dV, kind: 'none' }
   })
   const avg = reactions.reduce((a, r) => a + r.dMorale, 0) / Math.max(1, reactions.length)
-  return { reactions, focus: {}, summary: avg >= 0.3 ? '선수들의 표정이 한결 밝아졌다.' : avg >= 0.1 ? '선수들은 차분히 받아들였다.' : '말이 크게 와닿지 않은 것 같다.' }
+  return { reactions, focus: {}, coachLines: [{ text: rng.pick(PRE_COACH_LINES[kind]) }], summary: avg >= 0.3 ? '선수들의 표정이 한결 밝아졌다.' : avg >= 0.1 ? '선수들은 차분히 받아들였다.' : '말이 크게 와닿지 않은 것 같다.' }
 }

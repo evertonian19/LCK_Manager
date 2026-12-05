@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { CHAMP_BY_ID, TEAM_BY_ID } from '../data'
+import { TalkScene } from '../components/TalkScene'
 import { audio } from '../audio/audio'
 import { TeamBadge } from '../components/Portraits'
 import { coachOf } from '../engine/coach'
@@ -55,6 +56,9 @@ export function Lineup({ blueId, redId, d, preview, wins, patchId, onStart }: {
   const [cur, setCur] = useState(0)
   const [talk, setTalk] = useState<{ kind: PreTalk; o: TalkOutcome } | null>(null)
   const started = useRef(false)
+  const [scene, setScene] = useState(false) // the pre-match conversation is open as an overlay
+  const pausedByTalk = useRef(false)
+  const closeScene = () => { setScene(false); if (pausedByTalk.current) { pausedByTalk.current = false; setPaused(false) } }
   const parts = useMemo(() => {
     const by = (s: Side) => preview.parts.filter((p) => p.side === s).sort((a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role))
     return { blue: by('blue'), red: by('red') }
@@ -75,6 +79,7 @@ export function Lineup({ blueId, redId, d, preview, wins, patchId, onStart }: {
     const mySide: Side = userTeam === blueId ? 'blue' : 'red'
     const o = preTalk(parts[mySide].map((p) => ({ id: p.playerId, ign: p.ign })), kind, coachOf(userTeam), new Rng((live?.gameSeed ?? 1) + 99))
     applyPre(o); setTalk({ kind, o }); audio.sfx('click')
+    setScene(true); if (!paused) { pausedByTalk.current = true; setPaused(true) } // the countdown waits while the coach talks
   }
   const Team = ({ id, side }: { id: string; side: Side }) => (
     <div className={`lu-team ${side}`} style={{ ['--tc' as string]: TEAM_BY_ID[id].color }}>
@@ -100,6 +105,14 @@ export function Lineup({ blueId, redId, d, preview, wins, patchId, onStart }: {
 
   return (
     <div className="lu">
+      {scene && talk && mySide && (
+        <div className="lu-scene-back" onClick={(e) => e.target === e.currentTarget && closeScene()}>
+          <div className="lu-scene">
+            <TalkScene key={talk.kind} coach={coachOf(userTeam)} players={parts[mySide].map((p) => ({ id: p.playerId, ign: p.ign, role: p.role }))} outcome={talk.o} />
+            <button className="lu-scene-close" onClick={closeScene}>닫기 ✕</button>
+          </div>
+        </div>
+      )}
       <div className="lu-top">
         <Team id={blueId} side="blue" />
         <div className="lu-clock"><b>{paused ? '정지' : `:${String(Math.max(0, left)).padStart(2, '0')}`}</b><small>PATCH {patchId}</small></div>

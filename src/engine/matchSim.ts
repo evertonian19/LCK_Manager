@@ -76,6 +76,7 @@ export interface MatchResult {
   blueTeamId: string; redTeamId: string
   frames: Frame[]; events: GameEvent[]; parts: PartResult[]; mvp: number
   dragonTypes: string[]           // drakes slain, in order
+  dragonBy: Record<Side, string[]> // the drakes each side took, in order
   dragonOrder: string[]           // full spawn order of drake types (the minimap shows the upcoming one)
   comp: { blue: CompProfile; red: CompProfile }
   /** Team concept and how coherent the five styles are, plus each player's style (for the post-game tactical read). */
@@ -1281,6 +1282,6 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
   return {
     winner, duration: t, seed: setup.seed, patchId: patch.id,
     blueTeamId: setup.blue.teamId, redTeamId: setup.red.teamId,
-    frames, events, parts: results, mvp, dragonTypes: dragonLog, dragonOrder: [...dragonKinds], comp, plans, styles,
+    frames, events, parts: results, mvp, dragonTypes: dragonLog, dragonBy, dragonOrder: [...dragonKinds], comp, plans, styles,
   }
 }

@@ -64,6 +64,14 @@ describe('matchSim', () => {
     expect(shares.SUP).toBeLessThan(0.12)
     expect(shares.ADC).toBeGreaterThan(shares.JGL)
   }, 120000)
+  it('reports the drakes each side took, matching the drake log', () => {
+    for (let i = 0; i < 6; i++) {
+      const r = playGame('T1', 'GEN', 4200 + i)
+      const f = r.frames[r.frames.length - 1]
+      expect(r.dragonBy.blue.length).toBe(f.dragons[0]); expect(r.dragonBy.red.length).toBe(f.dragons[1])
+      expect([...r.dragonBy.blue, ...r.dragonBy.red].sort()).toEqual([...r.dragonTypes].sort())
+    }
+  })
   it('calibration report', () => {
     const N = 200
     let strongWins = 0, dur = 0, kills = 0, towers = 0, barons = 0, gold = 0, dragons = 0

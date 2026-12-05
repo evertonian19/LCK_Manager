@@ -61,3 +61,15 @@
 .lr-kind.spur { background: #7bd88f; } .lr-kind.crush, .lr-kind.pressure { background: #f59e0b; } .lr-kind.backlash { background: #ff5c6c; color: #fff; }
 .lr-opts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 @media (min-width: 1000px) { .lr-opts { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* ratings + conversation screen: the coach and his bubble stay on screen, the players' bubbles pop in together */
+.lr-coach { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; gap: 16px; padding: 14px 20px; }
+.lr-coach-name { display: flex; flex-direction: column; gap: 2px; } .lr-coach-name b { font-size: 18px; color: var(--gold-hi); } .lr-coach-name small { color: #a09b8c; font-size: 11px; }
+.lr-nocoach { display: flex; align-items: center; justify-content: center; width: 84px; height: 84px; border-radius: 50%; background: #3c3c41; color: #fff; font-size: 32px; font-weight: 700; }
+.lr-coach .ts-bubble { margin-top: 0; text-align: left; font-size: 14px; }
+.lr-coach .ts-bubble::before { top: 50%; left: -7px; margin: -6px 0 0; transform: rotate(-45deg); }
+.lr-hint { opacity: 0.75; font-style: italic; }
+.lr-rating { font-size: 30px; font-weight: 800; line-height: 1; } .lr-rating i { margin-left: 6px; padding: 1px 5px; border-radius: 3px; font-style: normal; font-size: 10px; color: #1b1408; background: #e0bf7a; vertical-align: middle; }
+.lr-comment { margin: 0; font-size: 11px; line-height: 1.35; color: #cfc9b8; text-align: center; }
+.lr-card .ts-bubble { margin-top: 8px; }
+@media (max-width: 860px) { .lr-coach { grid-template-columns: auto minmax(0, 1fr); } .lr-coach .ts-bubble { grid-column: 1 / -1; } .lr-coach .ts-bubble::before { top: -7px; left: 40px; margin: 0; transform: rotate(45deg); } }

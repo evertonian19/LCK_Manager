@@ -3,7 +3,7 @@ import { PLAYERS, PATCHES } from '../src/data'
 import { aiChoose, openPlayers } from '../src/ai/draftAI'
 import { canPlayRole } from '../src/ai/draftBrain'
 import { CHAMP_BY_ID } from '../src/data'
-import { DRAFT_ORDER, applyAction, assignRoles, canSelect, isDone, lockAfterGame, newDraft, ownerPlayers, arrangeBest, swapAction } from '../src/engine/draft'
+import { DRAFT_ORDER, applyAction, assignRoles, finalPlayers, canSelect, isDone, lockAfterGame, newDraft, ownerPlayers, arrangeBest, swapAction } from '../src/engine/draft'
 import { setupFromDraft } from '../src/engine/series'
 import { Rng } from '../src/engine/rng'
 import type { Side } from '../src/types'
@@ -162,6 +162,20 @@ describe('draft timeout', () => {
     expect(swp[a].champId).toBe(d.picks.blue[2])
     expect(swp[b].champId).toBe(d.picks.blue[1])
     expect(new Set(swp.map((x) => x.champId)).size).toBe(5)
+  })
+  it('a swap made in the final window reaches the match; the AI arranges itself with nobody off-role', () => {
+    const d0 = runDraft([], 21)
+    const r = roster('T1'), g = roster('GEN')
+    // user (blue): the final window swaps champions between two plates, then everything is confirmed
+    const sw = swapAction(d0, 'blue', 0, 3, r)
+    const confirmed = { ...arrangeBest(sw, 'red', g), assign: { ...sw.assign, red: arrangeBest(sw, 'red', g).assign!.red }, final: true }
+    expect(sw.assign?.blue).toHaveLength(5)
+    const mine = finalPlayers(confirmed, 'blue', r)
+    expect(mine[0].id).toBe(r[3].id); expect(mine[3].id).toBe(r[0].id) // pick 0 now belongs to the old pick 3's player
+    const slots = setupFromDraft('T1', 'GEN', confirmed, PATCHES[0], 1).blue.slots
+    expect(slots.find((x) => x.playerId === r[3].id)!.champId).toBe(d0.picks.blue[0])
+    expect(slots.find((x) => x.playerId === r[0].id)!.champId).toBe(d0.picks.blue[3])
+    for (const f of assignRoles(confirmed.picks.red, g)) expect(canPlayRole(f.champId, f.pos)).toBe(true)
   })
   it('swap survives later draft actions', () => {
     let d = newDraft([])
