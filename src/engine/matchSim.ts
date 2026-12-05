@@ -57,6 +57,7 @@ export interface Frame {
   towerDown: { blue: number[]; red: number[] }  // per lane TOP/MID/BOT: towers lost by that side
   items: number[][]               // per player: item ids held (finished items + a component while saving up)
   campUp: number[]                // per CAMPS entry: game time (s) the camp is available again (<= t means up)
+  waves: [number, number, number][] // per lane (TOP, MID, BOT): where the two minion waves meet (0 blue base .. 1 red base), blue and red minions alive
   respawnAt: number[]             // per player: game time (s) he is alive again
   deadFrom: number[]              // per player: game time (s) of his latest death; he is dead while deadFrom <= t < respawnAt (a kill can lie a few seconds after the frame it was decided in)
 }
@@ -78,6 +79,7 @@ export interface MatchResult {
   frames: Frame[]; events: GameEvent[]; parts: PartResult[]; mvp: number
   dragonTypes: string[]           // drakes slain, in order
   dragonBy: Record<Side, string[]> // the drakes each side took, in order
+  recalls: { idx: number; start: number; end: number; at: XY }[] // every recall: the 8 s channel starts at `start` where he stands (`at`) and ends at the fountain
   dragonOrder: string[]           // full spawn order of drake types (the minimap shows the upcoming one)
   comp: { blue: CompProfile; red: CompProfile }
   /** Team concept and how coherent the five styles are, plus each player's style (for the post-game tactical read). */
@@ -865,11 +867,11 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       if (m >= 1.4) p.xp += 96 * (p.role === 'SUP' ? 0.82 : p.role === 'JGL' ? 0.95 : 1)
       p.vision += ROLE_VISION[p.role] * (0.85 + 0.15 * p.macroSkill) * (m > 5 ? 1.15 : 0.8) * p.visionF
       if (now >= p.nextBack) {
-        shop(p, now); mover.recall(p.idx, now); p.nextBack = now + rng.range(150, 270)
+        shop(p, now); const home = mover.recall(p.idx, now); p.nextBack = now + rng.range(150, 270)
         // a top or mid laner with a ready Teleport lands back on the wave instead of walking from the fountain
         if (p.tp && (p.role === 'TOP' || p.role === 'MID') && m >= 3 && m < 14 && now >= p.tpReadyAt && rare.chance(TP.backP)) {
           const l: Lane = p.role === 'TOP' ? 'TOP' : 'MID', to = lanePos(l, mover.wave(l))
-          tpUse(p, BASE[p.side], landing(to, 0.015), now + 1.5, `🌀 ${nm(p)}, 귀환 후 텔레포트로 라인 복귀`)
+          tpUse(p, BASE[p.side], landing(to, 0.015), home + 1.5, `🌀 ${nm(p)}, 귀환 후 텔레포트로 라인 복귀`)
         }
       }
     }
@@ -1241,7 +1243,7 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
       dragons: [cnt.dragons.blue, cnt.dragons.red], barons: [cnt.barons.blue, cnt.barons.red],
       grubs: [cnt.grubs.blue, cnt.grubs.red], heralds: [cnt.heralds.blue, cnt.heralds.red], plates: [cnt.plates.blue, cnt.plates.red],
       towerDown: { blue: [...towerDown.blue], red: [...towerDown.red] },
-      items: parts.map((p) => [...p.items]), campUp: [...campUp], respawnAt: parts.map((p) => Math.round(p.respawnAt)), deadFrom: parts.map((p) => Math.round(p.deathAt * 10) / 10),
+      items: parts.map((p) => [...p.items]), campUp: [...campUp], respawnAt: parts.map((p) => Math.round(p.respawnAt)), deadFrom: parts.map((p) => Math.ceil(p.deathAt * 10) / 10), waves: mover.waveState(),
     })
   }
 
@@ -1283,6 +1285,6 @@ export function simulateMatch(setup: MatchSetup): MatchResult {
   return {
     winner, duration: t, seed: setup.seed, patchId: patch.id,
     blueTeamId: setup.blue.teamId, redTeamId: setup.red.teamId,
-    frames, events, parts: results, mvp, dragonTypes: dragonLog, dragonBy, dragonOrder: [...dragonKinds], comp, plans, styles,
+    frames, events, parts: results, mvp, dragonTypes: dragonLog, dragonBy, recalls: mover.recalls, dragonOrder: [...dragonKinds], comp, plans, styles,
   }
 }

@@ -42,6 +42,7 @@ describe('champion movement', () => {
     for (const r of games) for (let k = 1; k < r.frames.length; k++) for (let i = 0; i < 10; i++) {
       const side = i < 5 ? 'blue' : 'red', a = r.frames[k - 1], b = r.frames[k]
       if (!a.alive[i] || !b.alive[i] || d(a.pos[i], BASE[side]) < 0.02 || d(b.pos[i], BASE[side]) < 0.02) continue
+      if (r.recalls.some((q) => q.idx === i && q.end > a.t && q.end <= b.t)) continue // the recall ended inside this frame: he walked out of the fountain
       n++; if (d(a.pos[i], b.pos[i]) > MAX_SPEED * (b.t - a.t)) over++
     }
     expect(n).toBeGreaterThan(1000)

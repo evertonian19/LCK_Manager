@@ -3,6 +3,7 @@
 // crashes into towers and bounces back, laners stand on their side of the wave outside tower range, junglers walk camp to camp, players recall and walk back,
 // and fights/objectives are attended by the players involved (who start walking before the event happens).
 import type { GameEvent } from './matchSim'
+import { FIRST_WAVE, newWave, stepWave, type LaneWave } from './waves'
 import { BASE, CAMPS, LANES, OBJ_POS, lanePos, route, routeLength, towerP, type Lane, type XY } from './mapGeo'
 
 type Side = 'blue' | 'red'
@@ -30,7 +31,6 @@ export const speedOf = (role: MovePlayer['role'], s: number) => (BASE_MS[role] +
 export const MAX_SPEED = 410 / 14870
 const STEP = 1 // seconds per movement step
 export const TRACK = 10 // sub-positions stored per frame (one per second)
-const WAVE_SPEED = 0.014 // lane progress per second
 const hash = (a: number, b: number) => { const x = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return (x - Math.floor(x)) * 2 - 1 }
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n))
 const dist = (a: XY, b: XY) => Math.hypot(a[0] - b[0], a[1] - b[1])
@@ -38,7 +38,9 @@ const OBJ_KINDS = new Set(['dragon', 'baron', 'elder', 'herald', 'grubs'])
 
 interface Act { from: number; until: number; site: XY; players?: number[]; side?: Side; lane?: Lane; spread: number }
 interface TpPlan { start: number; end: number; to: XY }
-interface St { pos: XY; route: XY[]; goal: XY | null; tpAt: number; plan?: TpPlan }
+interface Recall { walkUntil: number; start: number; end: number; spot: XY }
+interface St { pos: XY; route: XY[]; goal: XY | null; tpAt: number; plan?: TpPlan; rc?: Recall }
+export interface RecallLog { idx: number; start: number; end: number; at: XY }
 
 export interface Mover {
   advance(now: number): { pos: XY[]; track: XY[][] }
@@ -46,15 +48,21 @@ export interface Mover {
   /** Seconds a player needs to walk to a site from his last known position. */
   eta(i: number, to: XY): number
   wave(l: Lane): number
-  recall(i: number, now: number): void
+  /** Per lane: front line position, blue minions, red minions. */
+  waveState(): [number, number, number][]
+  /** Starts a recall; returns when he reaches the fountain (now if he could not recall). */
+  recall(i: number, now: number): number
+  recalls: RecallLog[]
   readonly lastT: number
 }
 
 export function createMovement(ctx: MoveCtx): Mover {
   const { parts } = ctx
   const st: St[] = parts.map((p) => ({ pos: [...BASE[p.side]] as XY, route: [], goal: null, tpAt: -1 }))
-  const wave = [0.5, 0.5, 0.5]
+  const waves: LaneWave[] = [newWave(), newWave(), newWave()]
+  const wave = [0.5, 0.5, 0.5] // front line of each lane (where the two waves meet), mirrored from `waves`
   let lastT = 0, known = 0
+  const recallLog: RecallLog[] = []
   let acts: Act[] = []
 
   const sgn = (s: Side) => (s === 'blue' ? 1 : -1)
@@ -140,10 +148,14 @@ export function createMovement(ctx: MoveCtx): Mover {
 
   function updateWave(s: number) {
     for (let li = 0; li < 3; li++) {
-      const base = s < 65 ? 0.5 : 0.5 + 0.2 * ctx.lanePush[li]
-      const cycle = 0.11 * Math.sin((2 * Math.PI * (s + li * 31)) / 85)
-      const target = clamp(base + cycle, loP(li), hiP(li))
-      wave[li] += clamp(target - wave[li], -WAVE_SPEED * STEP, WAVE_SPEED * STEP)
+      const lane = LANES[li], near = { blue: 0, red: 0 }
+      for (const p of parts) {
+        if (p.deathAt <= s && s < p.respawnAt) continue
+        const pl = p.home === 'JGL' ? null : p.home
+        if (pl === lane && dist(st[p.idx].pos, lanePos(lane, waves[li].front)) < 0.09) near[p.side]++
+      }
+      stepWave(waves[li], s, STEP, s < FIRST_WAVE ? 0 : ctx.lanePush[li], loP(li), hiP(li), near)
+      wave[li] = waves[li].front
     }
   }
 
@@ -172,14 +184,16 @@ export function createMovement(ctx: MoveCtx): Mover {
       updateWave(s)
       for (const p of parts) {
         const q = st[p.idx]
-        if (p.deathAt <= s && s < p.respawnAt) { q.pos = [...BASE[p.side]] as XY; q.route = []; q.goal = null; q.plan = undefined; continue }
+        if (p.deathAt <= s && s < p.respawnAt) { q.pos = [...BASE[p.side]] as XY; q.route = []; q.goal = null; q.plan = undefined; q.rc = undefined; continue }
         if (q.plan && s >= q.plan.start) {
           if (s < q.plan.end) continue // channelling, then dashing: untargetable, nobody walks
           q.pos = [...q.plan.to] as XY; q.route = []; q.goal = null; q.plan = undefined
         }
-        if (q.tpAt >= 0 && s >= q.tpAt - 8) { // recall: stand still for the channel, then appear at the fountain
-          if (s >= q.tpAt) { q.pos = [...BASE[p.side]] as XY; q.route = []; q.goal = null; q.tpAt = -1 }
-          continue
+        if (q.rc) { // recall: back off to a safe spot, stand still for the 8 s channel, then appear at the fountain
+          const rc = q.rc
+          if (s >= rc.end) { q.pos = [...BASE[p.side]] as XY; q.route = []; q.goal = null; q.rc = undefined; continue }
+          if (s >= rc.walkUntil) continue
+          walk(p.idx, rc.spot, speedOf(p.role, s)); continue
         }
         walk(p.idx, goalOf(p, s), speedOf(p.role, s))
       }
@@ -197,7 +211,19 @@ export function createMovement(ctx: MoveCtx): Mover {
     pos: (i) => st[i].pos,
     eta: (i, to) => routeLength(st[i].pos, to) / speedOf(parts[i].role, lastT),
     wave: (l) => wave[LANES.indexOf(l)],
-    recall: (i, now) => { if (parts[i].respawnAt <= now) st[i].tpAt = now },
+    waveState: () => waves.map((w) => [Math.round(w.front * 1000) / 1000, Math.round(w.blue), Math.round(w.red)] as [number, number, number]),
+    recalls: recallLog,
+    recall: (i, now) => {
+      const p = parts[i], q = st[i]
+      if (parts[i].respawnAt > now || q.rc) return now
+      // safe spot: a little way back from where he stands, towards his own base along the nearest lane
+      const toBase = BASE[p.side], d = dist(q.pos, toBase), f = Math.min(1, 0.07 / Math.max(d, 1e-6))
+      const spot: XY = d < 0.12 ? q.pos : [q.pos[0] + (toBase[0] - q.pos[0]) * f, q.pos[1] + (toBase[1] - q.pos[1]) * f]
+      const walk = d < 0.12 ? 0 : Math.min(6, routeLength(q.pos, spot) / speedOf(p.role, now))
+      q.rc = { walkUntil: now + walk, start: now + walk, end: now + walk + 8, spot }
+      recallLog.push({ idx: i, start: now + walk, end: now + walk + 8, at: spot })
+      return now + walk + 8
+    },
     get lastT() { return lastT },
   }
 }

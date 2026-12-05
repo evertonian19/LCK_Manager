@@ -253,6 +253,21 @@ export function Minimap({ result, timeRef, size = 640 }: { result: MatchResult; 
         ctx.globalAlpha = 1
       })
 
+      // --- minion waves: small dots on each lane, blue behind the front line and red in front of it ---
+      f0.waves?.forEach(([front, nb, nr], li) => {
+        const lane = LANES[li]
+        for (let m = 0; m < nb; m++) { const [x, y] = px(lanePos(lane, front - 0.006 - m * 0.0075)); ctx.fillStyle = BLUE; ctx.globalAlpha = 0.85; ctx.beginPath(); ctx.arc(x, y, S * 0.0048, 0, 7); ctx.fill() }
+        for (let m = 0; m < nr; m++) { const [x, y] = px(lanePos(lane, front + 0.006 + m * 0.0075)); ctx.fillStyle = RED; ctx.globalAlpha = 0.85; ctx.beginPath(); ctx.arc(x, y, S * 0.0048, 0, 7); ctx.fill() }
+        ctx.globalAlpha = 1
+      })
+
+      // --- recall channels: a ring that fills while the champion stands still ---
+      result.recalls?.forEach((rc) => {
+        if (t < rc.start || t > rc.end) return
+        const [x, y] = px(cur[rc.idx]), pr = (t - rc.start) / (rc.end - rc.start)
+        ctx.strokeStyle = '#7fd8ff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, S * 0.036, -Math.PI / 2, -Math.PI / 2 + pr * Math.PI * 2); ctx.stroke()
+      })
+
       // --- dead champions wait at their fountain with a respawn countdown ---
       const R = S * 0.027
       result.parts.forEach((p, i) => {
