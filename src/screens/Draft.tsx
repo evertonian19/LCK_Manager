@@ -54,28 +54,40 @@ function BanRow({ side, d, fx, active }: { side: Side; d: DraftState; fx: Fx | n
  * Client-style ban reveal: the champion's art appears large, drains to greyscale, gets stamped with the ban sign,
  * then shrinks and flies into its ban slot (the slot itself appears when the art lands).
  */
+/** Length of the ban effect; the AI waits at least this long (plus a breather) before its next action. */
+const BAN_FX_MS = 2300
+/** the effect waits for the splash to load (up to 600 ms), so the screen clears and the AI waits that much longer */
+const BAN_HOLD_MS = BAN_FX_MS + 600
+/**
+ * Champion-select ban effect in the LCK client style: the champion's splash takes over the whole screen, locks with a flash and a shake, drains to a
+ * red-tinted grey under a slash and the ban sign, the name is stamped as banned, and a chip of the art flies into the ban slot.
+ */
 function BanReveal({ fx }: { fx: Fx }) {
   const ref = useRef<HTMLDivElement>(null)
   const c = CHAMP_BY_ID[fx.champId]
+  const [ready, setReady] = useState(false) // the animation starts once the splash is on screen
+  useEffect(() => { const t = setTimeout(() => setReady(true), 600); return () => clearTimeout(t) }, [])
   useLayoutEffect(() => {
     const el = ref.current, slot = document.querySelector(`[data-ban-slot="${fx.side}-${fx.slot}"]`)
     if (!el || !slot) return
     const r = slot.getBoundingClientRect()
-    const h = window.innerHeight * 0.62, w = h * 0.55 // loading art is 308x560
-    el.style.setProperty('--h', `${h}px`); el.style.setProperty('--w', `${w}px`)
     el.style.setProperty('--dx', `${r.left + r.width / 2 - window.innerWidth / 2}px`)
-    el.style.setProperty('--dy', `${r.top + r.height / 2 - window.innerHeight * 0.47}px`)
-    el.style.setProperty('--s', `${r.width / w}`)
+    el.style.setProperty('--dy', `${r.top + r.height / 2 - window.innerHeight * 0.5}px`)
+    el.style.setProperty('--s', `${Math.max(0.1, r.width / 180)}`)
   }, [fx.key]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!c) return null
+  const fallback = (e: React.SyntheticEvent<HTMLImageElement>) => { const im = e.currentTarget; if (im.src !== c.splash) im.src = c.splash }
   return (
-    <div className="ban-reveal" ref={ref} aria-hidden>
-      <div className="ban-reveal-dim" />
-      <div className="ban-reveal-art">
-        <img src={c.splash} alt="" />
-        <svg className="ban-sign" viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" /><line x1="22" y1="78" x2="78" y2="22" /></svg>
+    <div className={`ban-reveal ${fx.side} ${ready ? '' : 'pending'}`} ref={ref} aria-hidden>
+      <div className="br-stage">
+        <div className="br-art"><img src={centeredArt(c.id)} alt="" onLoad={() => setReady(true)} onError={fallback} /></div>
+        <div className="br-tint" />
+        <div className="br-vignette" />
+        <div className="br-slash" />
+        <svg className="br-sign" viewBox="0 0 200 200"><circle cx="100" cy="100" r="78" /><line x1="45" y1="155" x2="155" y2="45" /></svg>
+        <div className="br-text"><small>{fx.side === 'blue' ? 'BLUE' : 'RED'} TEAM</small><b>{c.name}</b><span>BANNED · 금지</span></div>
       </div>
-      <div className="ban-reveal-name"><b>{c.name}</b><span>금지</span></div>
+      <div className="br-chip"><img src={centeredArt(c.id)} alt="" onError={fallback} /><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="38" /><line x1="23" y1="77" x2="77" y2="23" /></svg></div>
     </div>
   )
 }
@@ -179,7 +191,7 @@ export function DraftScreen() {
   }, [d, userSide])
   useEffect(() => {
     if (!fx) return
-    const t = setTimeout(() => setFx(null), fx.kind === 'ban' ? 1900 : 1100)
+    const t = setTimeout(() => setFx(null), fx.kind === 'ban' ? BAN_HOLD_MS : 1100)
     return () => clearTimeout(t)
   }, [fx])
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 2000); return () => clearTimeout(t) }, [toast])
@@ -226,7 +238,7 @@ export function DraftScreen() {
   useEffect(() => {
     if (!step || myTurn) return
     const lastKind = d.step > 0 ? orderOf(d)[d.step - 1].kind : null
-    const animMs = lastKind === 'ban' ? 1900 : lastKind === 'pick' ? 1100 : 0
+    const animMs = lastKind === 'ban' ? BAN_HOLD_MS : lastKind === 'pick' ? 1100 : 0
     const r = Math.random(), heavy = d.step >= 12 ? 0.12 : 0
     const secs = r < 0.2 - heavy / 2 ? 1.8 + Math.random() * 0.8 // snap
       : r < 0.6 ? 2.6 + Math.random() * 1.9 // normal

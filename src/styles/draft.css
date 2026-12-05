@@ -18,7 +18,7 @@
 .ban-slot img { width: 100%; height: 100%; object-fit: cover; filter: grayscale(1) brightness(0.65); }
 .ban-slot.filled::after { content: ''; position: absolute; left: -10%; top: 50%; width: 120%; height: 2px; background: var(--red); transform: rotate(-45deg); box-shadow: 0 0 6px var(--red); }
 .ban-slot.skipped::after { content: ''; position: absolute; left: -10%; top: 50%; width: 120%; height: 1px; background: #5b5a56; transform: rotate(-45deg); }
-.ban-slot.just { animation: banLand 0.4s 1.3s both; }
+.ban-slot.just { animation: banLand 0.4s 2.0s both; }
 .ban-slot.active { border-color: var(--red); animation: activePulseRed 1.2s ease-in-out infinite; }
 
 .timer { position: relative; width: 74px; height: 74px; display: grid; place-items: center; }
@@ -122,25 +122,36 @@
 .stage-in { animation: stageIn 0.35s ease-out; }
 
 /* ---- ban reveal: big greyscale art that stamps and flies into the ban slot (~1.6s) ---- */
-.ban-reveal { position: fixed; inset: 0; z-index: 62; pointer-events: none; }
-.ban-reveal-dim { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 47%, rgba(10, 0, 4, 0.55), rgba(1, 4, 10, 0.88) 75%); opacity: 0; animation: banDim 1.55s ease-out forwards; }
-.ban-reveal-art { position: absolute; left: 50%; top: 47%; width: var(--w, 300px); height: var(--h, 545px); margin: calc(var(--h, 545px) / -2) 0 0 calc(var(--w, 300px) / -2); opacity: 0; transform-origin: 50% 50%; animation: banArt 1.55s cubic-bezier(0.3, 0.7, 0.2, 1) forwards; border: 2px solid var(--gold-dim); box-shadow: 0 0 40px rgba(190, 30, 55, 0.55); overflow: hidden; }
-.ban-reveal-art img { display: block; width: 100%; height: 100%; object-fit: cover; animation: banGrey 1.55s ease-out forwards; }
-.ban-sign { position: absolute; left: 50%; top: 50%; width: 62%; margin: -31% 0 0 -31%; opacity: 0; fill: none; stroke: #ff4655; stroke-width: 7; filter: drop-shadow(0 0 10px #ff4655); animation: banStamp 1.55s ease-out forwards; }
-.ban-reveal-name { position: absolute; left: 50%; top: calc(47% + var(--h, 545px) / 2 + 14px); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 2px; text-shadow: 0 2px 8px #000; opacity: 0; animation: banName 1.55s ease-out forwards; }
-.ban-reveal-name b { color: var(--gold-hi); font-size: 22px; letter-spacing: 0.08em; }
-.ban-reveal-name span { color: #ff4655; font-size: 15px; font-weight: 800; letter-spacing: 0.5em; }
-@keyframes banDim { 0% { opacity: 0 } 12% { opacity: 1 } 62% { opacity: 1 } 100% { opacity: 0 } }
-@keyframes banArt {
-  0% { opacity: 0; transform: scale(1.3) }
-  12% { opacity: 1; transform: scale(1.12) }
-  45% { opacity: 1; transform: scale(1.05) }
-  64% { opacity: 1; transform: translate(0, 0) scale(1) }
-  100% { opacity: 0.85; transform: translate(var(--dx, 0), var(--dy, 0)) scale(var(--s, 0.1)) }
-}
-@keyframes banGrey { 0% { filter: grayscale(0) brightness(2) saturate(1.4) } 14% { filter: grayscale(0.1) brightness(1.3) } 45% { filter: grayscale(1) brightness(0.85) contrast(1.15) } 100% { filter: grayscale(1) brightness(0.7) contrast(1.15) } }
-@keyframes banStamp { 0%, 38% { opacity: 0; transform: scale(2.4) } 50% { opacity: 1; transform: scale(0.94) } 56% { transform: scale(1) } 100% { opacity: 1; transform: scale(1) } }
-@keyframes banName { 0%, 20% { opacity: 0; transform: translate(-50%, 8px) } 34% { opacity: 1; transform: translate(-50%, 0) } 62% { opacity: 1 } 72%, 100% { opacity: 0 } }
+.ban-reveal { position: fixed; inset: 0; z-index: 62; pointer-events: none; --red: #ff4655; }
+.ban-reveal.pending, .ban-reveal.pending * { animation-play-state: paused !important; }
+.ban-reveal .br-stage { position: absolute; inset: 0; overflow: hidden; background: #02050b; opacity: 0; animation: brStage 2.3s ease-out forwards, brShake 0.55s 0.22s linear 1; }
+.ban-reveal .br-art { position: absolute; inset: -4%; animation: brZoom 2.3s ease-out forwards; }
+.ban-reveal .br-art img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; animation: brDrain 2.3s ease-out forwards; }
+.ban-reveal .br-tint { position: absolute; inset: 0; mix-blend-mode: multiply; background: radial-gradient(ellipse at 50% 45%, rgba(255, 70, 85, 0.55), rgba(90, 0, 14, 0.9) 85%); opacity: 0; animation: brTint 2.3s ease-out forwards; }
+.ban-reveal .br-vignette { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 48%, transparent 38%, rgba(0, 0, 0, 0.78) 100%); }
+.ban-reveal .br-slash { position: absolute; left: -10%; top: 50%; width: 120%; height: 14%; margin-top: -7%; background: linear-gradient(90deg, transparent, rgba(255, 70, 85, 0.0) 6%, rgba(255, 70, 85, 0.85) 40%, rgba(255, 235, 235, 0.95) 50%, rgba(255, 70, 85, 0.85) 60%, transparent 94%); transform: rotate(-24deg) scaleX(0); transform-origin: 0 50%; filter: blur(1px) drop-shadow(0 0 22px var(--red)); opacity: 0; animation: brSlash 2.3s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
+.ban-reveal .br-sign { position: absolute; left: 50%; top: 47%; width: min(46vh, 42vw); margin: calc(min(46vh, 42vw) / -2) 0 0 calc(min(46vh, 42vw) / -2); fill: none; stroke: var(--red); stroke-width: 9; stroke-linecap: round; filter: drop-shadow(0 0 18px var(--red)); opacity: 0; animation: brSign 2.3s ease-out forwards; }
+.ban-reveal .br-sign circle { stroke-dasharray: 490; stroke-dashoffset: 490; animation: brDraw 2.3s ease-out forwards; }
+.ban-reveal .br-sign line { stroke-dasharray: 160; stroke-dashoffset: 160; animation: brDrawLine 2.3s ease-out forwards; }
+.ban-reveal .br-text { position: absolute; left: 0; right: 0; bottom: 11%; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; text-shadow: 0 3px 18px #000, 0 0 30px rgba(0, 0, 0, 0.8); opacity: 0; animation: brText 2.3s ease-out forwards; }
+.ban-reveal .br-text small { font-size: 14px; font-weight: 800; letter-spacing: 0.6em; color: #5fd3e6; }
+.ban-reveal.red .br-text small { color: #ff7a8c; }
+.ban-reveal .br-text b { font-size: clamp(34px, 6vh, 64px); font-weight: 900; letter-spacing: 0.1em; color: #f0e6d2; }
+.ban-reveal .br-text span { font-size: clamp(16px, 2.6vh, 26px); font-weight: 900; letter-spacing: 0.55em; color: var(--red); padding-left: 0.55em; }
+.ban-reveal .br-chip { position: absolute; left: 50%; top: 50%; width: 180px; height: 180px; margin: -90px 0 0 -90px; overflow: hidden; border: 2px solid var(--gold-dim); box-shadow: 0 0 30px rgba(190, 30, 55, 0.7); opacity: 0; animation: brChip 2.3s cubic-bezier(0.55, 0, 0.3, 1) forwards; }
+.ban-reveal .br-chip img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; filter: grayscale(1) brightness(0.7) contrast(1.15); }
+.ban-reveal .br-chip svg { position: absolute; inset: 14%; fill: none; stroke: var(--red); stroke-width: 7; filter: drop-shadow(0 0 8px var(--red)); }
+@keyframes brStage { 0% { opacity: 0 } 5% { opacity: 1 } 66% { opacity: 1 } 80%, 100% { opacity: 0 } }
+@keyframes brZoom { 0% { transform: scale(1.22) } 100% { transform: scale(1.04) } }
+@keyframes brDrain { 0% { filter: grayscale(0) brightness(2.4) saturate(1.5) } 9% { filter: grayscale(0) brightness(1.15) saturate(1.2) } 42% { filter: grayscale(0.75) brightness(0.8) contrast(1.15) } 100% { filter: grayscale(1) brightness(0.62) contrast(1.2) } }
+@keyframes brTint { 0%, 12% { opacity: 0 } 40% { opacity: 0.85 } 100% { opacity: 0.9 } }
+@keyframes brShake { 0% { transform: translate(0, 0) } 12% { transform: translate(-9px, 5px) } 25% { transform: translate(8px, -6px) } 40% { transform: translate(-6px, -4px) } 55% { transform: translate(5px, 4px) } 75% { transform: translate(-3px, 2px) } 100% { transform: translate(0, 0) } }
+@keyframes brSlash { 0%, 12% { opacity: 0; transform: rotate(-24deg) scaleX(0) } 22% { opacity: 1; transform: rotate(-24deg) scaleX(1) } 44% { opacity: 0.9; transform: rotate(-24deg) scaleX(1) } 62%, 100% { opacity: 0; transform: rotate(-24deg) scaleX(1.05) } }
+@keyframes brSign { 0%, 18% { opacity: 0; transform: scale(1.5) } 30% { opacity: 1; transform: scale(0.96) } 36% { transform: scale(1) } 100% { opacity: 1; transform: scale(1) } }
+@keyframes brDraw { 0%, 18% { stroke-dashoffset: 490 } 36%, 100% { stroke-dashoffset: 0 } }
+@keyframes brDrawLine { 0%, 30% { stroke-dashoffset: 160 } 44%, 100% { stroke-dashoffset: 0 } }
+@keyframes brText { 0%, 26% { opacity: 0; transform: translateY(16px) scale(1.25) } 38% { opacity: 1; transform: translateY(0) scale(1) } 66% { opacity: 1 } 78%, 100% { opacity: 0 } }
+@keyframes brChip { 0%, 62% { opacity: 0; transform: translate(0, 0) scale(1.1) } 68% { opacity: 1; transform: translate(0, 0) scale(1) } 100% { opacity: 0.9; transform: translate(var(--dx, 0), var(--dy, 0)) scale(var(--s, 0.2)) } }
 @keyframes banLand { 0% { opacity: 0; transform: scale(1.7); filter: brightness(2.2) } 100% { opacity: 1; transform: scale(1); filter: none } }
 
 /* ---- champion-select polish: step label, role tag, mastery dot, selection banner ---- */
